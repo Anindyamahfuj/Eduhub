@@ -1,6 +1,13 @@
 /* =====================================================================
-   EDUHUB · Mark Analyzer + Study Vault · v1.2 (i18n · grades 6–13 · theme-aware)
+   EDUHUB · Mark Analyzer + Study Vault · v1.3 (i18n · grades 6–13 · theme-aware)
    Requires eduhub-i18n.js loaded BEFORE this file (English is the fallback).
+   v1.3 changes:
+   - Added `years` field to subjects (optional, defaults to all 6–13)
+   - Added subjects: Additional Maths, Further Maths, Enterprise, ICT,
+     Environmental Science, English Language, English Literature,
+     First Language English (FLE), English as a Second Language (ESL)
+   - Year-based filtering in subject dropdown and Study Vault
+   - Original `english` (combined) kept for backward compatibility
    ===================================================================== */
 (function () {
   'use strict';
@@ -62,6 +69,7 @@
 
   /* ---------------- 3 · boards & boundaries (grades 6–13) ---------------- */
   const STAGE_LABEL = { ls: 'Lower Secondary', igcse: 'IGCSE', as: 'AS Level', a2: 'A Level' };
+  const ALL_YEARS = [6, 7, 8, 9, 10, 11, 12, 13];
   const BOARDS = {
     caie: {
       short: 'Cambridge',
@@ -111,12 +119,19 @@
   }
 
   /* ---------------- 4 · subjects (names translated at render via sub_ keys) ---------------- */
-  
+
   function R(title, url, type, source, stages, boards, desc) {
     return { title: title, url: url, type: type, source: source, stages: stages, boards: boards, desc: desc };
   }
   const B = ['both'];
   function sName(s) { return T('sub_' + s.id, s.name); }
+
+  /* Year-availability helper: a subject is available for a year if its `years`
+     array is missing (defaults to all 6–13) or contains the year. */
+  function subjectAvailableForYear(s, year) {
+    if (!s.years || !s.years.length) return true; /* default: all years */
+    return s.years.indexOf(year) > -1;
+  }
 
   const SUBJECTS = [
     { id: 'maths', name: 'Mathematics', mono: 'MA', family: 'quant',
@@ -136,6 +151,43 @@
         R('Khan Academy — Math','https://www.khanacademy.org/math','video','Khan Academy',['igcse','as','a2'],B,'Relearn any gap from absolute scratch.')
       ]
     },
+
+    /* === NEW: Additional Mathematics (grades 9–13 only) === */
+    { id: 'add_maths', name: 'Additional Mathematics', mono: 'AM', family: 'quant', years: [9,10,11,12,13],
+      topics: [
+        T('Functions & their graphs',1), T('Quadratic functions',1), T('Indices, surds & inequalities',1),
+        T('Logarithmic & exponential functions',2), T('Polynomials & factor theorem',2),
+        T('Coordinate geometry of circles',2), T('Trigonometric identities & equations',2),
+        T('Permutations & combinations',2), T('Arithmetic & geometric progressions',2),
+        T('Vectors in 2D',3), T('Differentiation & applications',3), T('Integration & applications',3)
+      ],
+      resources: [
+        R('Dr Frost — Add Maths topic map','https://www.drfrostmaths.com/','practice','Dr Frost',['igcse','as'],B,'Filtered Additional Maths skill drills and past papers.'),
+        R('ExamSolutions — Add Maths','https://www.examsolutions.net/','video','ExamSolutions',['igcse','as'],B,'Worked tutorials for every Cambridge Add Maths (0606) topic.'),
+        R('Physics & Maths Tutor — Add Maths','https://www.physicsandmathstutor.com/maths-revision/','notes','Physics & Maths Tutor',['igcse','as'],B,'Topic notes and past papers for 0606 and equivalent.'),
+        R('Save My Exams — IGCSE Add Maths','https://www.savemyexams.com/igcse/additional-maths/','practice','Save My Exams',['igcse'],B,'Exam-style topic questions with model answers.'),
+        R('Cambridge 0606 past papers','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-igcse-additional-mathematics-0606/','papers','Cambridge',['igcse'],['caie'],'Official Cambridge IGCSE Additional Maths past papers and mark schemes.')
+      ]
+    },
+
+    /* === NEW: Further Mathematics (grades 9–13 only) === */
+    { id: 'further_maths', name: 'Further Mathematics', mono: 'FM', family: 'quant', years: [9,10,11,12,13],
+      topics: [
+        T('Complex numbers',1), T('Matrices & transformations',1),
+        T('Roots of polynomials',2), T('Series & induction',2), T('Polar coordinates',2),
+        T('Hyperbolic functions',2), T('Further calculus (reduction, etc.)',3),
+        T('First-order differential equations',3), T('Second-order differential equations',3),
+        T('Further vectors & 3D geometry',3), T('Further mechanics',3), T('Further probability & statistics',3)
+      ],
+      resources: [
+        R('Further Mathematics Support Programme','https://amsp.org.uk/','practice','AMSP',['as','a2'],B,'UK national support — topic notes, videos and problem sets for Further Maths.'),
+        R('ExamSolutions — Further Maths','https://www.examsolutions.net/','video','ExamSolutions',['as','a2'],B,'Pure, mechanics and statistics Further Maths tutorials.'),
+        R('Physics & Maths Tutor — Further Maths','https://www.physicsandmathstutor.com/maths-revision/further-pure/','notes','Physics & Maths Tutor',['as','a2'],B,'Notes, worked solutions and past papers by module.'),
+        R('Save My Exams — A-Level Further Maths','https://www.savemyexams.com/a-level/further-maths/','practice','Save My Exams',['as','a2'],B,'Topic questions matched to Edexcel / CAIE Further Maths specs.'),
+        R('Cambridge 9231 past papers','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-international-as-and-a-level-mathematics-9701/','papers','Cambridge',['as','a2'],['caie'],'Official Cambridge A-Level Further Maths (9231) papers.')
+      ]
+    },
+
     { id: 'physics', name: 'Physics', mono: 'PH', family: 'quant',
       topics: [
         T('Forces & motion',1), T('Energy, work & power',1), T('Pressure & density',1),
@@ -188,6 +240,8 @@
         R('Seneca — free board-mapped courses','https://senecalearning.com/','practice','Seneca',['igcse','as','a2'],B,'Interactive courses with spaced-repetition quizzes.')
       ]
     },
+
+    /* === Original English (combined) — kept for backward compatibility === */
     { id: 'english', name: 'English (Language & Literature)', mono: 'EN', family: 'essay',
       topics: [
         T('Grammar, punctuation & accuracy',1), T('Reading comprehension & inference',1),
@@ -201,6 +255,75 @@
         R('BBC Bitesize — English','https://www.bbc.co.uk/bitesize','notes','BBC',['igcse'],B,'Compact guides to reading and writing skills.')
       ]
     },
+
+    /* === NEW: English Language (grades 6–8 only, separated from Literature) === */
+    { id: 'english_lang', name: 'English Language', mono: 'EL', family: 'essay', years: [6,7,8],
+      topics: [
+        T('Reading comprehension & inference',1), T('Grammar, punctuation & spelling',1),
+        T('Vocabulary & word choice',2), T('Summary writing',2), T('Directed & transactional writing',2),
+        T('Descriptive & narrative writing',2), T('Persuasive & argument writing',2),
+        T('Sentence variety & structure',3), T('Timed writing strategies',3)
+      ],
+      resources: [
+        R('BBC Bitesize — English Language','https://www.bbc.co.uk/bitesize/subjects/zrkw2hv','notes','BBC',['ls'],B,'Compact Lower Secondary reading and writing guides.'),
+        R('Khan Academy — Grammar','https://www.khanacademy.org/humanities/grammar','practice','Khan Academy',['ls'],B,'Secure the technical-accuracy marks early.'),
+        R('Mr Bruff — KS3 English','https://www.youtube.com/@mrbruff','video','YouTube',['ls'],B,'Pre-IGCSE writing and reading skills videos.'),
+        R('Cambridge Lower Secondary English','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-lower-secondary/','notes','Cambridge',['ls'],['caie'],'Cambridge Lower Secondary English curriculum & schemes of work.')
+      ]
+    },
+
+    /* === NEW: English Literature (grades 6–13, "as it is") === */
+    { id: 'english_lit', name: 'English Literature', mono: 'LT', family: 'essay', years: [6,7,8,9,10,11,12,13],
+      topics: [
+        T('Prose & novel analysis',1), T('Drama & character study',1),
+        T('Poetry — form & devices',2), T('Context & interpretation',2),
+        T('Quotation & evidence precision',2), T('Comparison across texts',2),
+        T('Unseen texts & timed response',3), T('Essay structure & argument',3), T('Critical terminology',3)
+      ],
+      resources: [
+        R('Mr Bruff — English Literature','https://www.youtube.com/@mrbruff','video','YouTube',['igcse','as','a2'],B,'Grade-9 model essays and text walkthroughs.'),
+        R('BBC Bitesize — English Literature','https://www.bbc.co.uk/bitesize/subjects/z3rk2hv','notes','BBC',['igcse','ls'],B,'Set-text summaries and quote banks.'),
+        R('Shmoop — Literature Study Guides','https://www.shmoop.com/literature','notes','Shmoop',['ls','igcse','as','a2'],B,'Accessible set-text guides with themes, quotes and analysis.'),
+        R('SparkNotes — Literature','https://www.sparknotes.com/lit/','notes','SparkNotes',['ls','igcse','as','a2'],B,'Classic set-text summaries and character maps.'),
+        R('Save My Exams — IGCSE English Literature','https://www.savemyexams.com/igcse/english_literature/','practice','Save My Exams',['igcse'],B,'Exam-style questions and model answers.')
+      ]
+    },
+
+    /* === NEW: First Language English (FLE) — grades 9–13 only === */
+    { id: 'english_fle', name: 'First Language English (FLE)', mono: 'FL', family: 'essay', years: [9,10,11,12,13],
+      topics: [
+        T('Reading comprehension & inference',1), T('Summary writing',1),
+        T('Directed writing & rephrasing',2), T('Descriptive & narrative writing',2),
+        T('Argumentative & persuasive writing',2), T('Grammar, punctuation & accuracy',2),
+        T('Tone, register & audience awareness',2),
+        T('Timed response strategies',3), T('Writers’ effects & analysis',3)
+      ],
+      resources: [
+        R('Cambridge IGCSE FLE (0500)','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-igcse-first-language-english-0500/','papers','Cambridge',['igcse'],['caie'],'Official Cambridge FLE specification, past papers and examiner reports.'),
+        R('Save My Exams — IGCSE FLE','https://www.savemyexams.com/igcse/english_language/','practice','Save My Exams',['igcse'],B,'Paper-by-paper questions with model answers for 0500.'),
+        R('Mr Bruff — First Language English','https://www.youtube.com/@mrbruff','video','YouTube',['igcse'],B,'Targeted FLE paper walkthroughs and grade-9 answers.'),
+        R('Physics & Maths Tutor — IGCSE English','https://www.physicsandmathstutor.com/igcse-revision/english/','notes','Physics & Maths Tutor',['igcse'],B,'Notes, past papers and model answers for FLE 0500.')
+      ]
+    },
+
+    /* === NEW: English as a Second Language (ESL) — grades 9–13 only === */
+    { id: 'english_esl', name: 'English as a Second Language (ESL)', mono: 'ES', family: 'essay', years: [9,10,11,12,13],
+      topics: [
+        T('Reading comprehension (skimming & scanning)',1), T('Listening skills',1),
+        T('Informal communication & emails',2), T('Formal letters & reports',2),
+        T('Summary writing',2), T('Grammar accuracy & tense',2),
+        T('Vocabulary range & collocations',2),
+        T('Note-taking from spoken text',3), T('Timed writing under exam conditions',3)
+      ],
+      resources: [
+        R('Cambridge IGCSE ESL (0510/0511)','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-igcse-english-second-language-0511/','papers','Cambridge',['igcse'],['caie'],'Official ESL specification, past papers and audio tracks.'),
+        R('Save My Exams — IGCSE ESL','https://www.savemyexams.com/igcse/esl/','practice','Save My Exams',['igcse'],B,'Listening, reading and writing topic packs with model answers.'),
+        R('BBC Learning English','https://www.bbc.co.uk/learningenglish','practice','BBC',['igcse','as'],B,'Daily listening, vocabulary and grammar drills for ESL learners.'),
+        R('Cambridge ESL activities','https://www.cambridgeenglish.org/learning-english/activities-for-learners/','practice','Cambridge English',['igcse','as'],B,'Free skills-based activities mapped to CEFR levels.'),
+        R('English with Lucy — ESL','https://www.youtube.com/@EnglishwithLucy','video','YouTube',['igcse'],B,'Clear ESL explanations for grammar, vocab and pronunciation.')
+      ]
+    },
+
     { id: 'economics', name: 'Economics', mono: 'EC', family: 'essay',
       topics: [
         T('The basic economic problem & PPF',1), T('Demand & supply',1),
@@ -230,6 +353,25 @@
         R('Seneca — free board-mapped courses','https://senecalearning.com/','practice','Seneca',['igcse','as','a2'],B,'Interactive courses with spaced repetition.')
       ]
     },
+
+    /* === NEW: Enterprise (grades 9–13 only) === */
+    { id: 'enterprise', name: 'Enterprise', mono: 'EP', family: 'essay', years: [9,10,11,12,13],
+      topics: [
+        T('Ideation & spotting opportunities',1), T('Market & competitor research',1),
+        T('Business planning & modelling',2), T('Marketing on a budget',2),
+        T('Operations & resource management',2), T('Simple finance & break-even',2),
+        T('Risk & contingency planning',2), T('Legal structures & registration',2),
+        T('Pitching & presentation skills',3), T('Reflection, iteration & exit',3)
+      ],
+      resources: [
+        R('Cambridge IGCSE Enterprise (0454)','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-igcse-enterprise-0454/','papers','Cambridge',['igcse'],['caie'],'Official Cambridge IGCSE Enterprise specification, schemes of work and past papers.'),
+        R('tutor2u — Enterprise & Entrepreneurship','https://www.tutor2u.net/business/topics/enterprise','notes','tutor2u',['igcse','as','a2'],B,'Topic notes, case studies and classroom activities.'),
+        R('Young Enterprise — resources','https://www.young-enterprise.org.uk/','notes','Young Enterprise',['igcse','as'],B,'UK charity running student enterprise programmes with free lesson packs.'),
+        R('Save My Exams — IGCSE Enterprise','https://www.savemyexams.com/igcse/enterprise/','practice','Save My Exams',['igcse'],B,'Exam-style questions for Cambridge 0454.'),
+        R('Wolfram Entrepreneurship videos','https://www.youtube.com/results?search_query=cambridge+igcse+enterprise+0454','video','YouTube',['igcse'],B,'Live search for student-led Enterprise walkthroughs.')
+      ]
+    },
+
     { id: 'cs', name: 'Computer Science', mono: 'CS', family: 'quant',
       topics: [
         T('Binary, hex & data representation',1), T('Programming fundamentals',1),
@@ -244,6 +386,25 @@
         R('ZNotes — CAIE syllabus notes','https://znotes.org/caie/','notes','ZNotes',['igcse','as','a2'],['caie'],'Community-built notes matched to the Cambridge syllabus.')
       ]
     },
+
+    /* === NEW: ICT (grades 9–13 only) === */
+    { id: 'ict', name: 'Information & Communication Technology (ICT)', mono: 'IT', family: 'quant', years: [9,10,11,12,13],
+      topics: [
+        T('Types & components of computer systems',1), T('Input & output devices',1),
+        T('Storage devices & media',2), T('Networks & the effects of using them',2),
+        T('The internet & cyber-safety',2), T('Security & ethics',2),
+        T('Operating systems & user interfaces',2),
+        T('Word processing, spreadsheets & databases',3), T('Web authoring & presentations',3), T('Data analysis & mail merge',3)
+      ],
+      resources: [
+        R('Cambridge IGCSE ICT (0417)','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-igcse-information-communication-technology-0417/','papers','Cambridge',['igcse'],['caie'],'Official ICT specification, past papers and practical files.'),
+        R('Teach-ICT — topic notes & quizzes','https://www.teach-ict.com/','notes','Teach-ICT',['igcse','as'],B,'Topic notes, video walkthroughs and self-marking quizzes.'),
+        R('Save My Exams — IGCSE ICT','https://www.savemyexams.com/igcse/ict/','practice','Save My Exams',['igcse'],B,'Theory and practical topic packs with model answers.'),
+        R('BBC Bitesize — Computing','https://www.bbc.co.uk/bitesize/subjects/zvc9q6f','notes','BBC',['igcse'],B,'Compact notes on hardware, networks and applications.'),
+        R('IGCSE ICT — Mr Brown','https://www.youtube.com/results?search_query=igcse+ict+0417','video','YouTube',['igcse'],B,'Live search for theory and practical walkthrough videos.')
+      ]
+    },
+
     { id: 'geography', name: 'Geography', mono: 'GG', family: 'memory',
       topics: [
         T('Map skills & interpretation',1),
@@ -269,6 +430,24 @@
         R('School History','https://schoolhistory.co.uk/','notes','School History',['igcse'],B,'Topic summaries and source-skills worksheets.'),
         R('BBC Bitesize — History','https://www.bbc.co.uk/bitesize','notes','BBC',['igcse'],B,'Compact period summaries with quizzes.'),
         R('Revision & past papers','https://www.physicsandmathstutor.com/history-revision/','notes','Physics & Maths Tutor',['igcse','as','a2'],B,'Notes and past papers for depth studies.')
+      ]
+    },
+
+    /* === NEW: Environmental Science (grades 9–13 only) === */
+    { id: 'env_sci', name: 'Environmental Science / Management', mono: 'EV', family: 'memory', years: [9,10,11,12,13],
+      topics: [
+        T('Ecosystems & biodiversity',1), T('Natural cycles (water, carbon, nitrogen)',1),
+        T('Human population & migration',2), T('Agriculture & food supply',2),
+        T('Energy resources & renewables',2), T('Water resources & supply',2),
+        T('Atmosphere & air pollution',2),
+        T('Climate change & mitigation',3), T('Conservation & sustainability',3), T('Environmental management & policy',3)
+      ],
+      resources: [
+        R('Cambridge AS/A Level Environmental Management (8291)','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-international-as-a-level-environmental-management-8291/','papers','Cambridge',['as','a2'],['caie'],'Official Cambridge specification, schemes of work and past papers.'),
+        R('Cambridge IGCSE Environmental Management (0680)','https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-igcse-environmental-management-0680/','papers','Cambridge',['igcse'],['caie'],'Official Cambridge IGCSE Environmental Management.'),
+        R('BBC Bitesize — Environment','https://www.bbc.co.uk/bitesize/subjects/z8sg9j6','notes','BBC',['igcse','as'],B,'Ecosystems, climate and sustainability topic notes.'),
+        R('Save My Exams — Environmental Management','https://www.savemyexams.com/igcse/environmental-management/','practice','Save My Exams',['igcse'],B,'Topic questions and model answers.'),
+        R('UN Environment — data & reports','https://www.unep.org/','notes','UNEP',['as','a2'],B,'Reliable global data for case studies and evaluation.')
       ]
     }
   ];
@@ -547,11 +726,18 @@
   }
 
   /* ---------------- 9 · Mark Analyzer ---------------- */
-  function subjectOptions() {
+  /* Build the subject dropdown, filtered by the user's year group.
+     Subjects without a `years` field are available for all years (6–13).
+     Family optgroups are preserved. */
+  function subjectOptions(prof) {
+    const year = prof && prof.year ? prof.year : null;
     const fams = {};
-    SUBJECTS.forEach(s => { (fams[s.family] = fams[s.family] || []).push('<option value="' + s.id + '">' + esc(sName(s)) + '</option>'); });
+    SUBJECTS.forEach(s => {
+      if (year != null && !subjectAvailableForYear(s, year)) return;
+      (fams[s.family] = fams[s.family] || []).push('<option value="' + s.id + '">' + esc(sName(s)) + '</option>');
+    });
     const labels = { quant: 'grp_quant', essay: 'grp_essay', memory: 'grp_memory' };
-    const en = { quant: 'Maths, Sciences & CS', essay: 'English, Business & Humanities', memory: 'Biology & Geography' };
+    const en = { quant: 'Maths, Sciences, CS & ICT', essay: 'English, Business, Humanities & Enterprise', memory: 'Biology, Geography & Environmental Science' };
     return '<option value="" disabled selected>' + T('choose_sub', 'Choose a subject…') + '</option>' +
       Object.keys(fams).map(f => '<optgroup label="' + esc(T(labels[f], en[f])) + '">' + fams[f].join('') + '</optgroup>').join('');
   }
@@ -568,16 +754,16 @@
       hy, yr, ct, st,
       T('comp_past', 'Past paper practice')];
   }
-   
+
   function renderAnalyzer() {
     setHead(T('an_eyebrow', 'Mark Intelligence'), T('an_title', 'Mark Analyzer'));
     const prof = store.get(LS.PROF, null);
-        const comps = examComponents(prof);
+    const comps = examComponents(prof);
     $('#eh-body').innerHTML = profileStripHTML(prof) +
       '<div class="eh-card" id="eh-formcard">' +
         '<div class="eh-formrow">' +
-          '<div class="eh-field grow"><label>' + T('subject', 'Subject') + '</label><select id="eh-subj" class="eh-select">' + subjectOptions() + '</select></div>' +
-                    '<div class="eh-field"><label>' + (prof.year <= 8 ? T('exam_type', 'Exam type') : T('component', 'Component') + ' <span class="eh-opt">' + T('optional', 'optional') + '</span>') + '</label><select id="eh-comp" class="eh-select">' +
+          '<div class="eh-field grow"><label>' + T('subject', 'Subject') + '</label><select id="eh-subj" class="eh-select">' + subjectOptions(prof) + '</select></div>' +
+          '<div class="eh-field"><label>' + (prof.year <= 8 ? T('exam_type', 'Exam type') : T('component', 'Component') + ' <span class="eh-opt">' + T('optional', 'optional') + '</span>') + '</label><select id="eh-comp" class="eh-select">' +
             comps.map(c => '<option>' + esc(c) + '</option>').join('') + '</select></div>' +
         '</div>' +
         '<div class="eh-formrow">' +
@@ -851,10 +1037,13 @@
     const q = (v.q || '').toLowerCase();
 
     if (!v.subj) {
-      const cards = SUBJECTS.filter(s => !q ||
-        s.name.toLowerCase().indexOf(q) > -1 ||
-        sName(s).toLowerCase().indexOf(q) > -1 ||
-        s.resources.some(r => r.title.toLowerCase().indexOf(q) > -1));
+      /* Filter subject cards by the user's year group as well as the search query */
+      const cards = SUBJECTS.filter(s =>
+        subjectAvailableForYear(s, prof.year) &&
+        (!q ||
+          s.name.toLowerCase().indexOf(q) > -1 ||
+          sName(s).toLowerCase().indexOf(q) > -1 ||
+          s.resources.some(r => r.title.toLowerCase().indexOf(q) > -1)));
       host.innerHTML = profileStripHTML(prof) +
         '<div class="eh-vsearch">' + ic('search', 16) + '<input id="eh-vq" class="eh-input" placeholder="' + T('v_search', 'Search subjects or resources…') + '" value="' + esc(v.q) + '"></div>' +
         '<div class="eh-vgrid">' + (cards.length ? cards.map(s => {
