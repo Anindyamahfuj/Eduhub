@@ -1,8 +1,11 @@
 /* =====================================================================
-   EDUHUB · Live Translator v3 — navbar edition
+   EDUHUB · Live Translator v3.1 — navbar edition
    • 🌐 pill in .nav-right → panel with Google page-translation
-   • NEW: notranslate guard — timers/clock/stats never glitch
-   • NEW: "Show original" button — cookie-clear + reload restore
+   • notranslate guard — timers/clock/stats never glitch
+   • "Show original" button — cookie-clear + reload restore
+   • NEW v3.1: dropdown language names are ALWAYS in English —
+     element.js?hl=en + Bangla-script label sanitiser, so a foreigner
+     never sees "বাংলা / ইংরেজি" labels (was happening on Bangla browsers).
    All pages. Replaces the old built-in language system.
    ===================================================================== */
 (function () {
@@ -18,7 +21,8 @@
     '.stat-number', '.ov-value', '#pomoCount', '#pomoCountStat', '#historyCount',
     '#sci-result', '#sci-expr', '#calcDisplay',
     '#ttCard', '#ttIn', '#ttOut',            /* Text Translator card stays clean */
-    '#tc-count', '#ehNewsMeta', '#ehBatchLabel'
+    '#tc-count', '#ehNewsMeta', '#ehBatchLabel',
+    '#gtHost'                                /* Google widget — its labels stay untouched */
   ];
   function guard() {
     GUARD_SELECTORS.forEach(function (sel) {
@@ -29,6 +33,51 @@
         });
       } catch (e) {}
     });
+  }
+
+  /* ---------- English-only language names in the Google dropdown ----------
+     Google localises its widget to the visitor's browser/cookie language.
+     Most EduHub visitors run Bangla browsers, so the dropdown showed
+     "বাংলা", "ইংরেজি" … — unreadable for a foreigner. Two safety layers:
+       1) element.js?hl=en  → locks the widget UI language to English
+       2) fixComboLabels()  → rewrites any Bangla-script option label that
+          still slips through (cookie re-renders, late refreshes) into the
+          English name, using the option's language code                     */
+  var EH_EN_NAMES = {
+    'auto': 'Detect language', '': 'Select Language',
+    'en': 'English', 'bn': 'Bengali', 'hi': 'Hindi', 'ur': 'Urdu',
+    'ar': 'Arabic', 'es': 'Spanish', 'fr': 'French', 'de': 'German',
+    'it': 'Italian', 'pt': 'Portuguese', 'ru': 'Russian',
+    'zh-CN': 'Chinese (Simplified)', 'zh-TW': 'Chinese (Traditional)',
+    'ja': 'Japanese', 'ko': 'Korean', 'id': 'Indonesian', 'ms': 'Malay',
+    'th': 'Thai', 'vi': 'Vietnamese', 'tl': 'Filipino', 'tr': 'Turkish',
+    'fa': 'Persian', 'nl': 'Dutch', 'pl': 'Polish'
+  };
+  var ehDn = null;
+  function ehEnglishName(code) {
+    if (!code) return EH_EN_NAMES[''];
+    if (EH_EN_NAMES[code]) return EH_EN_NAMES[code];
+    try {
+      if (window.Intl && Intl.DisplayNames) {
+        if (!ehDn) ehDn = new Intl.DisplayNames(['en'], { type: 'language' });
+        var n = ehDn.of(code);
+        if (n && n !== code) return n.charAt(0).toUpperCase() + n.slice(1);
+      }
+    } catch (e) {}
+    return null;
+  }
+  function fixComboLabels() {
+    var combos = document.querySelectorAll('select.goog-te-combo');
+    for (var c = 0; c < combos.length; c++) {
+      var opts = combos[c].options;
+      for (var i = 0; i < opts.length; i++) {
+        var o = opts[i];
+        if (o && o.text && /[\u0980-\u09FF]/.test(o.text)) {
+          var en = ehEnglishName(o.value || '');
+          if (en) o.text = en;
+        }
+      }
+    }
   }
 
   /* ---------- CSS ---------- */
@@ -92,11 +141,13 @@
           '<div id="gtHost" style="flex:1;min-width:0"><div style="padding:.5rem 0;color:var(--muted,#8d9aa9);font-size:12.5px;">Loading translator…</div></div>' +
           '<button class="gt-reset" id="gtReset" title="Restore the page to its original language">Show original</button>' +
         '</div>' +
-        '<div class="gt-note">Translates the whole page live via Google — including popups. Timers &amp; stat numbers are protected and stay untranslated. “Show original” restores the page.</div>' +
+        '<div class="gt-note">Translates the whole page live via Google — including popups. Timers &amp; stat numbers are protected and stay untranslated. Language names always appear in English. “Show original” restores the page.</div>' +
       '</div>';
     document.body.appendChild(panel);
     panel.querySelector('#gtX').addEventListener('click', toggle);
     panel.querySelector('#gtReset').addEventListener('click', showOriginal);
+    var host = panel.querySelector('#gtHost');
+    if (host) { host.classList.add('notranslate'); host.setAttribute('translate', 'no'); }
     window.googleTranslateElementInit = function () {
       try {
         new google.translate.TranslateElement({
@@ -104,13 +155,16 @@
           autoDisplay: false,
           layout: google.translate.TranslateElement.InlineLayout.SIMPLE
         }, 'gtHost');
+        setTimeout(fixComboLabels, 250);   /* widget renders async — clean labels right away */
       } catch (e) {
         document.getElementById('gtHost').innerHTML =
           '<div style="padding:.5rem 0;color:var(--danger,#f0938c);font-size:12.5px;">Translator failed to load — check your connection.</div>';
       }
     };
+    /* hl=en → forces the widget UI (language names) to English,
+       no matter what language the visitor's browser uses */
     var s = document.createElement('script');
-    s.src = 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit';
+    s.src = 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit&hl=en';
     s.async = true;
     document.head.appendChild(s);
   }
@@ -126,7 +180,7 @@
   function toggle() {
     if (!panel) buildPanel();
     opened = !opened;
-    if (opened) { positionPanel(); guard(); }
+    if (opened) { positionPanel(); guard(); setTimeout(fixComboLabels, 400); }
     panel.classList.toggle('open', opened);
   }
   document.addEventListener('click', function (e) {
@@ -154,18 +208,20 @@
     if (anchor) nav.insertBefore(b, anchor); else nav.insertBefore(b, nav.firstChild);
     return true;
   }
+  function maintain() { guard(); fixComboLabels(); }
   (function boot() {
     guard();
     if (inject() || ++tries > 12) { guard(); return; }
     setTimeout(boot, 300);
   })();
   /* guard again on load + whenever DOM changes (popups render new nodes) */
-  window.addEventListener('load', guard);
-  setTimeout(guard, 1500);
+  window.addEventListener('load', maintain);
+  setTimeout(maintain, 1500);
+  setTimeout(fixComboLabels, 800);   /* combo is usually rendered by then */
   if (window.MutationObserver) {
     var gT = null;
     new MutationObserver(function () {
-      clearTimeout(gT); gT = setTimeout(guard, 200);
+      clearTimeout(gT); gT = setTimeout(maintain, 200);
     }).observe(document.documentElement, { childList: true, subtree: true });
   }
 })();
