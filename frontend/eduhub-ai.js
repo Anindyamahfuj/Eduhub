@@ -241,22 +241,7 @@
       ]
     },
 
-    /* === Original English (combined) — kept for backward compatibility === */
-    { id: 'english', name: 'English (Language & Literature)', mono: 'EN', family: 'essay',
-      topics: [
-        T('Grammar, punctuation & accuracy',1), T('Reading comprehension & inference',1),
-        T('Summary writing',2), T('Directed & transactional writing',2), T('Descriptive & narrative writing',2),
-        T('Quotation & evidence precision',2), T('Timing across papers',2),
-        T('Essay structure & argument',3), T('Prose & drama analysis',3), T('Poetry & unseen texts',3)
-      ],
-      resources: [
-        R('Mr Bruff','https://www.youtube.com/@mrbruff','video','YouTube',['igcse','as','a2'],B,'The go-to channel for English papers, with grade-9 model answers.'),
-        R('Khan Academy — Grammar','https://www.khanacademy.org/humanities/grammar','practice','Khan Academy',['igcse','as','a2'],B,'Secure the technical-accuracy marks.'),
-        R('BBC Bitesize — English','https://www.bbc.co.uk/bitesize','notes','BBC',['igcse'],B,'Compact guides to reading and writing skills.')
-      ]
-    },
-
-    /* === NEW: English Language (grades 6–8 only, separated from Literature) === */
+    /* === English Language (grades 6–8 only, separated from Literature) === */
     { id: 'english_lang', name: 'English Language', mono: 'EL', family: 'essay', years: [6,7,8],
       topics: [
         T('Reading comprehension & inference',1), T('Grammar, punctuation & spelling',1),
@@ -552,23 +537,136 @@
     return { entry: entry, prof: prof, subj: subj, pct: pct, g: g, band: band, flags: flags, trend: trend, v: v, paragraphs: [p1, p2, p3], plan: buildPlan(subj, band, flags, prof) };
   }
 
-  /* ---------------- 6 · generated board-specific resources ---------------- */
+  /* ---------------- 6 · generated board-specific resources (20+ per category) ---------------- */
+  /* This function counts the curated resources already on the subject, then
+     generates enough additional items (topic-based YouTube searches, note
+     providers, past-paper archives, practice platforms) to bring EVERY
+     category (video / notes / papers / practice) up to at least 20 items. */
   function genResources(subj, prof) {
     const bl = BOARDS[prof.board].short, sl = STAGE_LABEL[prof.stageKey];
+    const sn = sName(subj);
     const out = [];
-    out.push(R(bl + ' ' + sl + ' ' + sName(subj) + ' — ' + T('gen_videos', 'revision videos (live)'),
-      ytSearch(bl + ' ' + sl + ' ' + subj.name + ' revision'),
-      'video', 'YouTube · live search', [prof.stageKey], [prof.board],
-      T('gen_v_desc', 'Always-current video results for exactly this subject, board and level.')));
-    out.push(R(T('gen_papers', 'Past papers & mark schemes — {sub}').replace('{sub}', sName(subj)),
-      'https://www.physicsandmathstutor.com/past-papers/',
-      'papers', 'Physics & Maths Tutor', ['igcse', 'as', 'a2'], B,
-      T('gen_pd_desc', 'Every session’s paper, mark scheme and threshold, sorted by year.')));
-    if (prof.board === 'caie') {
-      out.push(R(T('gen_znotes', 'ZNotes — {sub} syllabus notes').replace('{sub}', sName(subj)),
-        'https://znotes.org/caie/', 'notes', 'ZNotes', [prof.stageKey], ['caie'],
-        T('gen_zn_desc', 'Community-built revision notes, topic by topic.')));
+    const TARGET = 20;
+
+    /* Count existing curated resources (board-filtered) by type */
+    const base = subj.resources.filter(r => r.boards.indexOf('both') > -1 || r.boards.indexOf(prof.board) > -1);
+    const counts = { video: 0, notes: 0, papers: 0, practice: 0 };
+    base.forEach(r => { if (counts[r.type] != null) counts[r.type]++; });
+
+    /* Helper: add a generated resource only if we haven't hit TARGET yet */
+    function add(title, url, type, source, desc) {
+      if (counts[type] >= TARGET) return;
+      out.push(R(title, url, type, source, [prof.stageKey], [prof.board], desc));
+      counts[type]++;
     }
+
+    /* ===== VIDEOS (topic-based + general YouTube searches) ===== */
+    subj.topics.forEach(function(t) {
+      add(sn + ' · ' + t.n + ' — video lessons',
+        ytSearch(bl + ' ' + sl + ' ' + subj.name + ' ' + t.n + ' tutorial'),
+        'video', 'YouTube · live search',
+        'Targeted video lessons on ' + t.n + ' for ' + bl + ' ' + sl + '.');
+    });
+    var vidQ = [
+      [bl + ' ' + sl + ' ' + subj.name + ' crash course', 'Crash course'],
+      [bl + ' ' + sl + ' ' + subj.name + ' full course review', 'Full course review'],
+      [bl + ' ' + sl + ' ' + subj.name + ' past paper walkthrough', 'Past paper walkthrough'],
+      [bl + ' ' + sl + ' ' + subj.name + ' exam tips', 'Exam tips & technique'],
+      [bl + ' ' + sl + ' ' + subj.name + ' common mistakes', 'Common mistakes'],
+      [bl + ' ' + sl + ' ' + subj.name + ' A star grade 9 tips', 'Top-grade tips'],
+      [bl + ' ' + sl + ' ' + subj.name + ' one hour revision', 'One-hour revision'],
+      [bl + ' ' + sl + ' ' + subj.name + ' specification review', 'Specification review'],
+      [bl + ' ' + sl + ' ' + subj.name + ' last minute revision', 'Last-minute revision'],
+      [bl + ' ' + sl + ' ' + subj.name + ' mind map', 'Mind-map summary'],
+      [subj.name + ' ' + sl + ' simplified', 'Simplified overview'],
+      [bl + ' ' + sl + ' ' + subj.name + ' every topic', 'Every topic in minutes'],
+      [bl + ' ' + sl + ' ' + subj.name + ' exam predictions', 'Exam predictions'],
+      [bl + ' ' + sl + ' ' + subj.name + ' model answers', 'Model-answer walkthrough']
+    ];
+    vidQ.forEach(function(q) {
+      add(sn + ' · ' + q[1] + ' — videos', ytSearch(q[0]), 'video', 'YouTube · live search',
+        'Live video results for ' + q[1].toLowerCase() + '.');
+    });
+
+    /* ===== NOTES (topic-based PMT searches + general note providers) ===== */
+    subj.topics.forEach(function(t) {
+      add(sn + ' · ' + t.n + ' — revision notes',
+        'https://www.physicsandmathstutor.com/?s=' + encodeURIComponent(subj.name + ' ' + t.n),
+        'notes', 'Physics & Maths Tutor · search',
+        'Revision notes search results for ' + t.n + '.');
+    });
+    var noteSites = [
+      ['https://znotes.org/caie/', 'ZNotes — ' + sn + ' syllabus notes', 'ZNotes', 'Community-built CAIE syllabus notes, topic by topic.'],
+      ['https://www.savemyexams.com/', 'Save My Exams — ' + sn + ' notes', 'Save My Exams', 'Concise board-mapped revision notes.'],
+      ['https://www.bbc.co.uk/bitesize', 'BBC Bitesize — ' + sn, 'BBC', 'Compact topic summaries and quizzes.'],
+      ['https://revisionworld.com/', 'Revision World — ' + sn + ' notes', 'Revision World', 'Topic-by-topic revision notes.'],
+      ['https://www.s-cool.co.uk/', 'S-cool — ' + sn + ' revision', 'S-cool', 'GCSE and A-Level revision notes.'],
+      ['https://www.getrevising.co.uk/', 'Get Revising — ' + sn, 'Get Revising', 'Community-shared revision resources.'],
+      ['https://www.revisely.co.uk/', 'Revisely — ' + sn + ' notes', 'Revisely', 'Smart revision notes and flashcards.'],
+      ['https://www.notesale.co.uk/', 'Notesale — ' + sn, 'Notesale', 'Student-shared revision notes.'],
+      ['https://www.studywise.co.uk/', 'StudyWise — ' + sn, 'StudyWise', 'Free revision notes and study guides.'],
+      ['https://www.gcse.com/', 'GCSE.com — ' + sn, 'GCSE.com', 'Concise topic notes.'],
+      ['https://www.revisionmaths.com/', 'Revision Maths — ' + sn, 'Revision Maths', 'Topic notes and video links.'],
+      ['https://www.bbc.co.uk/learning', 'BBC Learning — ' + sn, 'BBC Learning', 'Learning guides and class clips.'],
+      ['https://www.open.edu/openlearn/', 'OpenLearn — ' + sn, 'Open University', 'Free short courses on key topics.'],
+      ['https://www.study.com/', 'Study.com — ' + sn, 'Study.com', 'Lessons, quizzes and study guides.']
+    ];
+    noteSites.forEach(function(n) {
+      add(n[1], n[0], 'notes', n[2], n[3]);
+    });
+
+    /* ===== PAPERS (archive sites + year-specific walkthrough searches) ===== */
+    var paperSites = [
+      ['https://www.physicsandmathstutor.com/past-papers/', 'PMT — ' + sn + ' past papers', 'Physics & Maths Tutor', 'Past papers and mark schemes by year.'],
+      ['https://www.cambridgeinternational.org/programmes-and-qualifications/', 'Cambridge official — ' + sn + ' papers', 'Cambridge', 'Official Cambridge past papers and examiner reports.'],
+      ['https://qualifications.pearson.com/', 'Edexcel official — ' + sn + ' papers', 'Edexcel', 'Official Edexcel past papers and mark schemes.'],
+      ['https://www.savemyexams.com/past-papers/', 'Save My Exams — ' + sn + ' papers', 'Save My Exams', 'Topic-sorted past paper questions.'],
+      ['https://pastpapers.co/', 'PastPapers.co — ' + sn, 'PastPapers.co', 'Archive of past papers by session.'],
+      ['https://www.igcsecentre.com/free-past-papers/', 'IGCSE Centre — ' + sn + ' papers', 'IGCSE Centre', 'Free past papers and examiner reports.'],
+      ['https://revisionworld.com/gcse-revision/past-papers', 'Revision World — ' + sn + ' papers', 'Revision World', 'Past paper archive.'],
+      ['https://www.mathsmadeeasy.co.uk/', 'Maths Made Easy — ' + sn + ' papers', 'Maths Made Easy', 'Past papers and practice questions.'],
+      ['https://www.exampapers.co.uk/', 'Exam Papers — ' + sn, 'ExamPapers.co.uk', 'Past paper archive.'],
+      ['https://www.papacambridge.com/', 'PapaCambridge — ' + sn, 'PapaCambridge', 'Large archive of Cambridge papers.'],
+      ['https://www.gcsepod.com/', 'GCSEPod — ' + sn + ' exam questions', 'GCSEPod', 'Exam-style questions and papers.'],
+      ['https://www.tes.com/teaching-resources/', 'Tes — ' + sn + ' exam resources', 'Tes', 'Teacher-shared exam resources.']
+    ];
+    paperSites.forEach(function(p) {
+      add(p[1], p[0], 'papers', p[2], p[3]);
+    });
+    [2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016, 2015].forEach(function(yr) {
+      add(sn + ' — ' + bl + ' ' + sl + ' ' + yr + ' paper walkthrough',
+        ytSearch(bl + ' ' + sl + ' ' + subj.name + ' ' + yr + ' past paper'),
+        'papers', 'YouTube · live search',
+        'Video walkthrough of the ' + yr + ' ' + bl + ' ' + sl + ' paper.');
+    });
+
+    /* ===== PRACTICE (platforms + topic-based question searches) ===== */
+    var practiceSites = [
+      ['https://www.drfrostmaths.com/', 'Dr Frost — ' + sn + ' practice', 'Dr Frost', 'Topic-based practice questions.'],
+      ['https://www.savemyexams.com/practice/', 'Save My Exams — ' + sn + ' topic questions', 'Save My Exams', 'Exam-style topic questions with model answers.'],
+      ['https://senecalearning.com/', 'Seneca — ' + sn + ' practice', 'Seneca', 'Interactive spaced-repetition practice.'],
+      ['https://www.khanacademy.org/', 'Khan Academy — ' + sn + ' exercises', 'Khan Academy', 'Free practice exercises and quizzes.'],
+      ['https://isaacphysics.org/', 'Isaac — ' + sn + ' problem solving', 'Isaac', 'Problem-solving practice questions.'],
+      ['https://www.corbettmaths.com/', 'Corbettmaths — ' + sn + ' practice', 'Corbettmaths', 'Practice questions and worksheets.'],
+      ['https://www.mathsgenie.co.uk/', 'Maths Genie — ' + sn, 'Maths Genie', 'Grade-sorted practice questions.'],
+      ['https://www.bbc.co.uk/bitesize/quiz', 'BBC Bitesize quizzes — ' + sn, 'BBC', 'Quick topic quizzes.'],
+      ['https://www.educationquizzes.com/', 'Education Quizzes — ' + sn, 'Education Quizzes', 'Topic-based quizzes.'],
+      ['https://quizlet.com/', 'Quizlet — ' + sn + ' flashcards', 'Quizlet', 'Flashcards and practice tests.'],
+      ['https://www.memrise.com/', 'Memrise — ' + sn, 'Memrise', 'Vocabulary and concept practice.'],
+      ['https://www.brainscape.com/', 'Brainscape — ' + sn, 'Brainscape', 'Smart flashcards.'],
+      ['https://www.studyblue.com/', 'StudyBlue — ' + sn, 'StudyBlue', 'Flashcards and notes.'],
+      ['https://www.cram.com/', 'Cram — ' + sn + ' flashcards', 'Cram', 'Flashcards and practice tests.']
+    ];
+    practiceSites.forEach(function(p) {
+      add(p[1], p[0], 'practice', p[2], p[3]);
+    });
+    subj.topics.forEach(function(t) {
+      add(sn + ' · ' + t.n + ' — practice questions',
+        ytSearch(bl + ' ' + sl + ' ' + subj.name + ' ' + t.n + ' practice questions'),
+        'practice', 'YouTube · live search',
+        'Practice questions on ' + t.n + '.');
+    });
+
     return out;
   }
   function allResources(subj, prof) {
