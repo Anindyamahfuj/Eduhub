@@ -1937,19 +1937,26 @@ function setupAssignments() {
 
 
 // ================================================================
-// PLANNER + AI PLANNER v5 — one unified block (replaces the old
+// PLANNER + AI PLANNER v6 — one unified block (replaces the old
 // "PLANNER" section, the old "AI PLANNER v4.5" IIFE and the old
 // "RESET PLANNER" IIFE all at once)
 //   • Weekly grid 5:00–23:00 · click to edit · right-click to clear
 //   • Clearing a cell / resetting / replacing → items go to TRASH
-//   • Realistic offline schedule engine:
+//   • Realistic, HUMAN offline schedule engine (not a robotic grid):
 //       – life layer (wake → shower → breakfast → … → sleep) that
 //         respects wake/sleep, prayers & sports settings
+//       – humanized days: weekend lie-ins + brunch, Friday Jumu'ah,
+//         walks / chai / family / hobby / friends blocks, nap or rest,
+//         flavored wind-downs — seeded per day, so no two days look
+//         copy-pasted, while the same inputs rebuild the same plan
 //       – NO study before wake or after wind-down
 //       – hardest subjects early (circadian deep-work logic)
 //       – 2-hour blocks for hard subjects, 1h for light ones
-//       – ☕ breaks after every 2 consecutive study hours
+//       – ☕ real breaks (walk / chai / music) after 2 consecutive hours
 //       – daily subject rotation, no accidental cramming
+//   • 🔥 Intense / ⚖️ Balanced / 🌿 Relaxed are NOTICEABLY different:
+//       hours per day, block length, activity flavor, break style,
+//       how much "life" surrounds the study, and the summary text
 //   • Natural-language parsing: modes (easy/balanced/intense/exam),
 //     scopes (today/tomorrow/weekend/weekdays/specific day),
 //     "3 hours today", per-subject time bias ("math in the morning"),
@@ -1973,11 +1980,49 @@ function setupPlanner() {
         rest:    { i: '😌', c: '#a78bfa' }, prayer: { i: '🕌', c: '#5fd6a4' },
         sports:  { i: '🏃', c: '#f472b6' }, dinner: { i: '🍽️', c: '#f0b46a' },
         wind:    { i: '🛏️', c: '#8d9aa9' }, sleep:  { i: '😴', c: '#5a6b7d' },
-        break_:  { i: '☕', c: '#94a3b8' }
+        break_:  { i: '☕', c: '#94a3b8' },
+        /* human-life extras — walks, chai, people, hobbies (all recognized as life blocks) */
+        walk:    { i: '🚶', c: '#86efac' }, chai:    { i: '🫖', c: '#fdba74' },
+        family:  { i: '👪', c: '#fda4af' }, free:    { i: '📱', c: '#a5b4fc' },
+        friends: { i: '🤝', c: '#67e8f9' }, hobby:   { i: '🎨', c: '#fbbf24' },
+        stretch: { i: '🧘', c: '#c4b5fd' }, outdoors:{ i: '🌳', c: '#6ee7b7' },
+        brunch:  { i: '🥞', c: '#f0b46a' }
     };
-    var LIFE_EMOJIS = ['⏰', '🚿', '🍳', '🍽️', '😌', '🕌', '🏃', '🛏️', '😴', '☕'];
+    var LIFE_EMOJIS = ['⏰', '🚿', '🍳', '🍽️', '😌', '🕌', '🏃', '🛏️', '😴', '☕',
+        '🚶', '🫖', '👪', '📱', '🤝', '🎨', '🧘', '🌳', '🥞'];
     function isLife(v) { v = String(v || ''); for (var i = 0; i < LIFE_EMOJIS.length; i++) if (v.indexOf(LIFE_EMOJIS[i]) === 0) return true; return false; }
     function lifeLabel(k, extra) { return LIFE[k].i + ' ' + k.replace('_', ' ').charAt(0).toUpperCase() + k.replace('_', ' ').slice(1) + (extra ? ' · ' + extra : ''); }
+
+    /* human flavor — small seeded pools, so two days never look copy-pasted */
+    var FLAVOR = {
+        wake: ['⏰ Wake', '⏰ Wake · stretch first', '⏰ Wake'],
+        shower: ['🚿 Shower', '🚿 Shower & get ready', '🚿 Freshen up'],
+        breakfast: ['🍳 Breakfast', '🍳 Breakfast · eggs', '🍳 Breakfast · paratha', '🍳 Breakfast · oats'],
+        sports: ['🏃 Sports · gym', '🏃 Sports · run', '🏃 Sports · football', '🏃 Sports · training'],
+        restWd: ['😌 Rest · recharge', '😌 Rest'],
+        nap: ['😌 Nap', '😌 Nap · 30 min', '😌 Power nap'],
+        wind: ['🛏️ Wind-down · no screens', '🛏️ Wind-down · journal', '🛏️ Wind-down · stretch', '🛏️ Wind-down'],
+        morningCalm: ['🧘 Morning stretch', '🚶 Morning walk'],
+        eveOut: ['🚶 Evening walk', '🫖 Chai & snack'],
+        eveFree: ['👪 Family time', '📱 Free time', '🎧 Unwind · music', '🫖 Chai & snack'],
+        weekend: ['🤝 Friends', '🌳 Outdoors', '🎨 Hobby time']
+    };
+    /* deterministic per-day randomness — same inputs rebuild the same humane routine */
+    function rngFor(salt) {
+        var s = 0, str = String(salt || 'x');
+        for (var i = 0; i < str.length; i++) s = (s * 31 + str.charCodeAt(i)) % 2147483647;
+        if (s === 0) s = 1;
+        return function () { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+    }
+    function pick(rng, arr) { return arr[Math.floor(rng() * arr.length) % arr.length]; }
+    /* weekend lie-ins: Sat wakes 1-2h later than weekdays, Sun is lazier than Sat */
+    function wakeFor(req, eff, day, variant) {
+        if (req.wake) return req.wake;
+        var isWeekendDay = (day === 'Sat' || day === 'Sun');
+        if (!isWeekendDay) return eff.wake;
+        var lie = (day === 'Sun' ? 2 : 1) + (rngFor(day + '|lie|' + ((variant && variant.name) || ''))() < 0.5 ? 1 : 0);
+        return Math.min(9, eff.wake + lie);
+    }
 
     var SUBJECT_MAP = { math: 'Math', maths: 'Math', mathematics: 'Math', algebra: 'Math', calculus: 'Math', geometry: 'Math', trig: 'Math', trigonometry: 'Math',
         statistics: 'Stats', stats: 'Stats', probability: 'Stats', physics: 'Physics', phy: 'Physics', chemistry: 'Chemistry', chem: 'Chemistry',
@@ -2015,15 +2060,19 @@ function setupPlanner() {
             wake: null, sleep: null, prayers: null, sports: null, surprise: false, raw: text };
 
         if (/surprise|random|anything|you (choose|decide)/.test(t)) { req.surprise = true; }
-        if (/\b(easy|light|chill|relaxed|casual|minimal|gentle)\b/.test(t)) req.mode = 'easy';
-        else if (/\b(intense|intensive|heavy|hard|exam|sprint|crunch|maximum|max|jam|packed|marathon)\b/.test(t)) req.mode = 'intense';
+        if (/\b(easy|light|chill|relaxed|casual|minimal|gentle|lazy|recharge|recover(y)?|leisure|low[- ]?effort)\b/.test(t)) req.mode = 'easy';
+        else if (/\b(intense|intensive|heavy|hard|exam|sprint|crunch|maximum|max|jam|packed|marathon|grind(ing)?|lock(ed)?\s?in|all[- ]?nighter)\b/.test(t)) req.mode = 'intense';
 
-        if (/\b(weekend|sat(urday)?|sun(day)?)\b/.test(t)) req.scope = 'weekend';
-        else if (/\b(weekdays|work\s?week|school\s?week)\b/.test(t)) req.scope = 'weekday';
+        if (/\bweekend\b/.test(t) || (/\bsat(urday)?\b/.test(t) && /\bsun(day)?\b/.test(t))) req.scope = 'weekend';
+        else if (/\b(weekdays|work\s?week|school\s?week)\b/.test(t) || /\bmon(day)?\s*(?:-|to|through|till|until)\s*fri(day)?\b/.test(t)) req.scope = 'weekday';
         else if (/\b(today|tonight)\b/.test(t)) req.scope = 'today';
         else if (/\btomorrow\b/.test(t)) req.scope = 'tomorrow';
         var dm = t.match(/\b(?:on|for|this)\s+(mon|tue|wed|thu|fri|sat|sun)(day)?\b/);
         if (dm) { req.scope = 'specific-day'; req.specificDay = DAY_NAMES[dm[1]]; }
+        else if (req.scope === 'all') {   /* a bare day name ("chill sunday") plans just that day */
+            var bd = t.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\b/);
+            if (bd) { req.scope = 'specific-day'; req.specificDay = DAY_NAMES[bd[1]]; }
+        }
 
         /* per-subject time bias: "math in the morning, physics in the evening" */
         var biasRe = /([a-z+#]+(?:\s[a-z+#]+)?)\s+(?:in\s+the\s+)?(morning|evening|night|afternoon)/g;
@@ -2087,35 +2136,66 @@ function setupPlanner() {
         for (var h = s; h <= e; h++) if (!obj[day + '_' + h + ':00']) return h;
         return -1;
     }
-    function buildLife(req, eff, days) {
+    function buildLife(req, eff, days, variant) {
+        variant = variant || variantPreset('balanced');
         var cells = {};                                  /* NOTE: renamed — never shadow lifeLabel() */
+        var inten = variant.intensity === 'intense';
+        var relax = variant.intensity === 'relaxed';
         days.forEach(function (day) {
             var isWeekendDay = (day === 'Sat' || day === 'Sun');
-            var wake = req.wake || (isWeekendDay && !req.wake ? Math.min(10, eff.wake + 1) : eff.wake);
+            var wake = wakeFor(req, eff, day, variant);
             var sleepH = req.sleep || eff.sleep;
             var prayers = req.prayers !== null ? req.prayers : eff.prayers;
             var sports = req.sports !== null ? req.sports : eff.sports;
+            var rng = rngFor([day, variant.name, eff.wake, eff.sleep, prayers ? 1 : 0, sports ? 1 : 0, req.surprise ? 's' + Math.floor(Math.random() * 9999) : ''].join('|'));
 
-            put(cells, day, wake, lifeLabel('wake', prayers ? 'Fajr' : ''));
+            put(cells, day, wake, prayers ? '⏰ Wake · Fajr' : (isWeekendDay ? '⏰ Wake · slow morning' : pick(rng, FLAVOR.wake)));
             var sh = firstFree(cells, day, wake + 1);
-            if (sh > -1) put(cells, day, sh, lifeLabel('shower'));
-            var br = firstFree(cells, day, sh + 1, 11);
-            if (br > -1) put(cells, day, br, lifeLabel('breakfast'));
+            if (sh > -1) put(cells, day, sh, pick(rng, FLAVOR.shower));
+            /* breakfast — a late weekend wake naturally becomes brunch */
+            var br = firstFree(cells, day, sh + 1, 12);
+            var brunch = false;
+            if (br > -1) {
+                brunch = isWeekendDay && br >= 11;
+                put(cells, day, br, brunch ? '🥞 Brunch' : pick(rng, FLAVOR.breakfast));
+            }
             var lu = firstFree(cells, day, 12);
-            if (lu > -1) put(cells, day, lu, prayers ? LIFE.lunch.i + ' Lunch · Dhuhr' : LIFE.lunch.i + ' Lunch');
-            if (eff.rest) { var rs = firstFree(cells, day, 13, 15); if (rs > -1) put(cells, day, rs, lifeLabel('rest')); }
+            if (lu > -1 && !brunch) put(cells, day, lu, prayers ? LIFE.lunch.i + ' Lunch · Dhuhr' : LIFE.lunch.i + ' Lunch');
+            else if (lu > -1 && brunch && prayers) put(cells, day, lu, '🕌 Dhuhr');
+            /* Friday: Jumu'ah takes the midday slot · intense weekdays skip the nap (grind ≠ hibernate) */
+            if (prayers && day === 'Fri') {
+                var jm = firstFree(cells, day, 13, 14);
+                if (jm > -1) put(cells, day, jm, "🕌 Jumu'ah · khutbah");
+            } else if (eff.rest && (!inten || isWeekendDay)) {
+                var rs = firstFree(cells, day, 13, 15);
+                if (rs > -1) put(cells, day, rs, inten ? '😌 Power nap' : (isWeekendDay || relax) ? pick(rng, FLAVOR.nap) : pick(rng, FLAVOR.restWd));
+            }
             if (prayers) {
                 var as = firstFree(cells, day, 15, 17); if (as > -1) put(cells, day, as, LIFE.prayer.i + ' Asr');
                 var mg = firstFree(cells, day, 18, 19); if (mg > -1) put(cells, day, mg, LIFE.prayer.i + ' Maghrib');
             }
             if (sports) {
                 var sp = firstFree(cells, day, 16, 19);
-                if (sp > -1) put(cells, day, sp, lifeLabel('sports'));
+                if (sp > -1) put(cells, day, sp, pick(rng, FLAVOR.sports));
             }
             var dn = firstFree(cells, day, 19, 21);
             if (dn > -1) put(cells, day, dn, prayers ? LIFE.dinner.i + ' Dinner · Isha' : LIFE.dinner.i + ' Dinner');
+
+            /* human touches — how much "life" surrounds study depends on the mode:
+               intense keeps the day lean, balanced adds one breather, relaxed lets the day breathe */
+            var budget = inten ? (isWeekendDay ? 1 : 0) : (relax ? (isWeekendDay ? 3 : 2) : (isWeekendDay ? 2 : 1));
+            var wanted = [];
+            if (relax && br > -1 && br < 11) wanted.push([br + 1, 11, FLAVOR.morningCalm]);
+            if (isWeekendDay && !inten) wanted.push([15, 19, FLAVOR.weekend]);
+            if (!inten) wanted.push([17, 18, FLAVOR.eveOut]);
+            wanted.push([dn > -1 ? dn + 1 : 20, sleepH - 2, FLAVOR.eveFree]);
+            for (var wi = 0; wi < wanted.length && budget > 0; wi++) {
+                var fr = firstFree(cells, day, wanted[wi][0], wanted[wi][1]);
+                if (fr > -1) { put(cells, day, fr, pick(rng, wanted[wi][2])); budget--; }
+            }
+
             var wn = firstFree(cells, day, Math.max(dn + 1, sleepH - 1), sleepH - 1);
-            if (wn > -1) put(cells, day, wn, lifeLabel('wind'));
+            if (wn > -1) put(cells, day, wn, pick(rng, FLAVOR.wind));
             if (sleepH <= 23) put(cells, day, sleepH, lifeLabel('sleep'));
         });
         return cells;
@@ -2129,18 +2209,19 @@ function setupPlanner() {
         return x;
     }
     function diffOf(s) { return DIFFICULTY[s] || 2; }
-    function activityFor(s, k, mode) {
+    function activityFor(s, k, variant) {
+        var acts = (variant && variant.acts) || ACTIVITIES;
         var d = diffOf(s), list;
-        if (s === 'Revision' || d === 1) list = ACTIVITIES.light;
-        else if (d >= 3) list = ACTIVITIES.hard;
-        else list = ACTIVITIES.medium;
-        if (mode === 'intense' && d >= 3 && k % 3 === 0) list = ['past papers', 'mock exam', 'timed practice'];
+        if (s === 'Revision' || d === 1) list = acts.light;
+        else if (d >= 3) list = acts.hard;
+        else list = acts.medium;
+        if (variant && variant.intensity === 'intense' && d >= 3 && k % 3 === 0) list = ['past papers', 'mock exam', 'timed practice'];
         return list[k % list.length];
     }
     function buildPlan(req, eff, variant) {
-        variant = variant || { name: 'Balanced', intensity: 'balanced', seedMult: 1 };
+        variant = variant || variantPreset('balanced');
         var days = pickDays(req);
-        var life = buildLife(req, eff, days);
+        var life = buildLife(req, eff, days, variant);
         var seed = variant.seedMult * 7919 + req.raw.length + (req.surprise ? Math.floor(Math.random() * 9999) : 0);
 
         /* subject pool */
@@ -2149,26 +2230,34 @@ function setupPlanner() {
         if (!pool.length) {
             var mine = userSubjects();
             if (mine.length >= 2) pool = mine.slice(0, 6);
-            else if (req.mode === 'intense') pool = ['Math', 'Physics', 'Revision', 'Practice', 'Reading'];
-            else if (req.mode === 'easy') pool = ['Reading', 'Revision', 'Homework'];
+            else if (variant.intensity === 'intense' || req.mode === 'intense') pool = ['Math', 'Physics', 'Revision', 'Practice', 'Reading'];
+            else if (variant.intensity === 'relaxed' || req.mode === 'easy') pool = ['Reading', 'Revision', 'Homework'];
             else pool = ['Math', 'Science', 'English', 'Reading', 'Revision', 'Practice'];
         }
         /* daily rotation: hardest first in the pool = hardest first in the day */
         var ordered = pool.slice().sort(function (a, b) { return diffOf(b) - diffOf(a); });
 
-        var target;   /* study hours per day */
-        if (req.hours > 0) target = Math.max(1, Math.round(req.hours));
-        else if (variant.intensity === 'intense' || req.mode === 'intense') target = 7;
-        else if (variant.intensity === 'relaxed' || req.mode === 'easy') target = 3;
-        else target = 5;
-        if ((req.scope === 'today' || req.scope === 'tomorrow' || req.scope === 'specific-day') && req.hours > 0) target = Math.max(1, Math.round(req.hours));
+        var baseTarget;   /* study hours per day — humans vary it ±1h per day */
+        if (req.hours > 0) baseTarget = Math.max(1, Math.round(req.hours));
+        else baseTarget = variant.target;
+        if ((req.scope === 'today' || req.scope === 'tomorrow' || req.scope === 'specific-day') && req.hours > 0) baseTarget = Math.max(1, Math.round(req.hours));
 
         var plan = {}, dayOf = {}, perSubject = {}, perDayMeta = {};
         days.forEach(function (day, di) {
             var isWeekendDay = (day === 'Sat' || day === 'Sun');
-            var wakeH = req.wake || (isWeekendDay ? Math.min(10, eff.wake + 1) : eff.wake);
+            var wakeH = wakeFor(req, eff, day, variant);
             var sleepH = req.sleep || eff.sleep;
             var windowStart = wakeH + 1, windowEnd = sleepH - 2;   /* realistic study window */
+
+            /* humans aren't machines: ±1h around the mode's target (skipped when hours are explicit) */
+            var target = baseTarget;
+            if (req.hours <= 0) {
+                var jr = rngFor(day + '|target|' + variant.name)();
+                var tFloor = variant.intensity === 'relaxed' ? 2 : 1;
+                var tCeil = variant.intensity === 'intense' ? variant.target + 1 : variant.target;
+                if (jr < 0.3 && target - 1 >= tFloor) target--;
+                else if (jr > 0.75 && target + 1 <= tCeil) target++;
+            }
 
             var free = ALL_HOURS.filter(function (h) {
                 var hn = hourNum(h);
@@ -2197,8 +2286,8 @@ function setupPlanner() {
                     if (slots[h]) continue;
                     slots[h] = subject;
                     si++;
-                    /* hard subjects earn a 2-hour block */
-                    if (diffOf(subject) >= 3 && si < target) {
+                    /* hard subjects earn a long block — 2h deep in intense/balanced, single hour in relaxed */
+                    if (diffOf(subject) >= 3 && variant.blockHard >= 2 && si < target) {
                         var h2 = hourList[j + 1];
                         if (h2 && !slots[h2] && hourNum(h2) === hourNum(h) + 1) { slots[h2] = subject; si++; j++; }
                     }
@@ -2228,12 +2317,13 @@ function setupPlanner() {
             });
 
             /* 5) realism pass: never more than 2 consecutive study hours —
-                  the 3rd becomes a ☕ Break and FREES the study budget */
+                  the 3rd becomes a real human break (walk / chai / music) and FREES the budget */
+            function breakLabel(hn) { return pick(rngFor(day + '|brk|' + hn + '|' + variant.name), variant.breakFlavor); }
             ALL_HOURS.forEach(function (h) {
                 if (!slots[h] || isLife(slots[h])) return;
                 var hn = hourNum(h);
                 var p1 = slots[(hn - 1) + ':00'], p2 = slots[(hn - 2) + ':00'];
-                if (p1 && !isLife(p1) && p2 && !isLife(p2)) { slots[h] = LIFE.break_.i + ' Break'; si = Math.max(0, si - 1); }
+                if (p1 && !isLife(p1) && p2 && !isLife(p2)) { slots[h] = breakLabel(hn); si = Math.max(0, si - 1); }
             });
 
             /* 6) final top-up with the freed budget — never recreating 3-in-a-row */
@@ -2256,7 +2346,7 @@ function setupPlanner() {
                     var subj = slots[h];
                     if (isLife(subj)) v = subj;
                     else {
-                        v = subj + ' · ' + activityFor(subj, k++, req.mode);
+                        v = subj + ' · ' + activityFor(subj, k++, variant);
                         if (v.length > 42) v = subj;
                         perSubject[subj] = (perSubject[subj] || 0) + 1;
                         daySubjects.push(h);
@@ -2279,6 +2369,13 @@ function setupPlanner() {
         if (studySessions === 0) warnings.push('⚠️ No study hours fit — widen the window (earlier wake / later sleep).');
         if (studySessions > 0 && studySessions < 3) warnings.push('ℹ️ Light plan — good for recovery days.');
         if (lifeCount === 0) warnings.push('⚠️ No life blocks placed — check wake/sleep settings.');
+        /* mode-aware coaching — each style talks like a human, not a spreadsheet */
+        var inten = (result.variant || {}).intensity;
+        var dayKeys = Object.keys(result.dayOf);
+        var avg = dayKeys.length ? studySessions / dayKeys.length : 0;
+        if (inten === 'intense' && avg > 0 && avg < 6) warnings.push('🔥 Intense wanted ~' + ((result.variant || {}).target || 7) + 'h/day but the window is tight — earlier wake, later sleep or fewer life blocks gives it room.');
+        if (inten === 'balanced' && avg > 0 && avg < 3) warnings.push('ℹ️ Lighter than a balanced week — fine for maintenance; add a focus day if exams are near.');
+        if (inten === 'relaxed') warnings.push('🌿 Recovery is part of the plan — consistency beats cramming.');
         return { studySessions: studySessions, studyHours: (studySessions * (result.sessionMin || 60) / 60).toFixed(1),
             lifeCount: lifeCount, perSubject: result.perSubject, warnings: warnings };
     }
@@ -2365,7 +2462,9 @@ function setupPlanner() {
         return h;
     }
     function renderDescription(req, eff, result) {
-        var modeLabel = { easy: 'Easy / light', balanced: 'Balanced', intense: 'Intense' }[req.mode];
+        var v = result.variant || {};
+        var intenName = v.intensity || (req.mode === 'intense' ? 'intense' : req.mode === 'easy' ? 'relaxed' : 'balanced');
+        var modeLabel = { easy: 'Easy / light', balanced: '⚖️ Balanced', intense: '🔥 Intense', relaxed: '🌿 Relaxed' }[intenName] || '⚖️ Balanced';
         var scopeLabel = { all: 'Full week', weekend: 'Weekend only', weekday: 'Weekdays only', today: 'Today only', tomorrow: 'Tomorrow only', 'specific-day': (req.specificDay || 'One day') }[req.scope];
         var wakeShow = req.wake || eff.wake, sleepShow = req.sleep || eff.sleep;
         var h = '<div class="planner-ai-summary"><strong>🧠 Here\'s your routine:</strong> ';
@@ -2377,6 +2476,7 @@ function setupPlanner() {
         h += ' · <span class="tag">😌 Rest</span>';
         h += '<br><strong>📚 Subjects:</strong> ' + (result.pool.slice(0, 8).join(', ') || '—') + '.';
         if (req.focus) h += ' <em>Focus on ' + escH(req.focus) + '.</em>';
+        if (v.tagline) h += '<br><strong>' + escH(v.tagline) + '</strong>';
         h += '</div>';
         return h;
     }
@@ -2385,9 +2485,9 @@ function setupPlanner() {
         var html = '<div style="border:1px solid rgba(240,180,106,.35);background:rgba(240,180,106,.07);color:var(--warn,#f0b46a);border-radius:10px;padding:.6rem .9rem;margin-bottom:.8rem;font:600 12.5px var(--font,sans-serif);">🧪 TEST PREVIEW — nothing applied yet. Review the routine, then <b>Apply to Planner</b> (merge) or <b>Replace Planner</b> (current plan → Trash).</div>';
         html += renderDescription(req, eff, result) + renderAnalytics(an) + renderPreview(result) + renderLegend(result) + renderTimeline(result);
         html += '<div class="planner-variants"><div class="pv-label">Try another style:</div>' +
-            '<button class="pv-btn" data-variant="balanced">⚖️ Balanced</button>' +
-            '<button class="pv-btn" data-variant="intense">🔥 Intense</button>' +
-            '<button class="pv-btn" data-variant="relaxed">🌿 Relaxed</button></div>';
+            '<button class="pv-btn" data-variant="balanced" title="' + escH(variantPreset('balanced').tagline) + '">⚖️ Balanced</button>' +
+            '<button class="pv-btn" data-variant="intense" title="' + escH(variantPreset('intense').tagline) + '">🔥 Intense</button>' +
+            '<button class="pv-btn" data-variant="relaxed" title="' + escH(variantPreset('relaxed').tagline) + '">🌿 Relaxed</button></div>';
         html += '<div class="planner-ai-actions">' +
             '<button id="aiApplyBtn" class="btn-primary">✅ Apply to Planner</button>' +
             '<button id="aiReplaceBtn" class="btn-primary" style="background:rgba(252,165,165,.15);color:#fca5a5;border-color:rgba(252,165,165,.3);">🔁 Replace Planner</button>' +
@@ -2409,9 +2509,36 @@ function setupPlanner() {
         if (output.scrollIntoView) try { output.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
     }
     function variantPreset(name) {
-        if (name === 'intense') return { name: 'Intense', intensity: 'intense', seedMult: 3 };
-        if (name === 'relaxed') return { name: 'Relaxed', intensity: 'relaxed', seedMult: 5 };
-        return { name: 'Balanced', intensity: 'balanced', seedMult: 1 };
+        if (name === 'intense') return {
+            name: 'Intense', intensity: 'intense', seedMult: 3, target: 7, blockHard: 2,
+            acts: {
+                hard: ['past papers', 'mock exam', 'timed practice', 'problem sets', 'active recall'],
+                medium: ['exercises', 'drills', 'notes review', 'worked examples'],
+                light: ['rapid revision', 'formula sheet', 'flashcards']
+            },
+            breakFlavor: ['☕ Break · walk', '☕ Break · water + stretch', '☕ Break · quick snack'],
+            tagline: '🔥 Exam-sprint — long 2-hour deep blocks, timed practice, short active breaks. Fuel, water and sleep still matter.'
+        };
+        if (name === 'relaxed') return {
+            name: 'Relaxed', intensity: 'relaxed', seedMult: 5, target: 3, blockHard: 1,
+            acts: {
+                hard: ['gentle practice', 'reading', 'notes review'],
+                medium: ['reading', 'light exercises', 'notes review'],
+                light: ['flashcards', 'summary notes', 'light revision', 'casual reading']
+            },
+            breakFlavor: ['☕ Break · chai', '☕ Break · music', '☕ Break · fresh air', '☕ Break · snack'],
+            tagline: '🌿 Recharge mode — short light sessions, long breaks, naps, people and hobbies around study.'
+        };
+        return {
+            name: 'Balanced', intensity: 'balanced', seedMult: 1, target: 5, blockHard: 2,
+            acts: {
+                hard: ['concepts', 'practice problems', 'past papers', 'deep work'],
+                medium: ['reading', 'exercises', 'notes review'],
+                light: ['revision', 'flashcards', 'summary notes']
+            },
+            breakFlavor: ['☕ Break', '☕ Break · chai', '☕ Break · walk'],
+            tagline: '⚖️ Steady rhythm — focused blocks, real breaks, time for people, hobbies and rest.'
+        };
     }
     function undoLast() {
         if (lastThree.length <= 1) return;
@@ -2494,7 +2621,7 @@ function setupPlanner() {
         var text = inputEl.value.trim();
         var eff = readEff();
         if (!text) {
-            output.innerHTML = '<div class="planner-ai-summary"><i class="ph ph-note-pencil"></i> Type what you want to plan — or click a chip above. Tip: try "make a full daily routine with prayers and gym, sleep at 11".</div>';
+            output.innerHTML = '<div class="planner-ai-summary"><i class="ph ph-note-pencil"></i> Type what you want to plan — or click an example below the box. Try "intense exam week", "balanced week with gym and prayers" or "relaxed weekend, late mornings".</div>';
             return;
         }
         lastRequest = text;
@@ -2514,7 +2641,7 @@ function setupPlanner() {
                     'INCLUDE life blocks with these emoji labels: ⏰ wake, 🚿 shower, 🍳 breakfast, 🍽️ lunch, 😌 rest/nap, 🕌 prayers (Fajr with wake, Dhuhr with lunch, Asr 15-17, Maghrib 18-19, Isha with dinner), 🏃 sports, 🛏️ wind-down, 😴 sleep — ' +
                     'but include prayers ONLY if the user mentions praying, and sports ONLY if mentioned or requested. ' +
                     'NEVER schedule study before the wake hour or after the wind-down hour. Chronology: wake → shower → breakfast → study → lunch → study/rest → Asr → study → sports → Maghrib → dinner+Isha → light study → wind-down → sleep. ' +
-                    'Place the hardest subjects in morning slots. Study blocks use short subject names (1-3 words). No markdown, no prose.' },
+                    'Place the hardest subjects in morning slots. Make it feel human: vary meal/wind-down wording a little day to day and add 1-2 natural life blocks (🚶 walk, 👪 family time, 🫖 chai, 🎨 hobby, 🤝 friends) where they fit. Study blocks use short subject names (1-3 words). No markdown, no prose.' },
                 { role: 'user', content: text.slice(0, 600) }
             ], { jsonMode: true, maxTokens: 1600, temperature: 0.4, timeoutMs: 30000
             }).then(function (res) {
@@ -2625,7 +2752,11 @@ function setupPlanner() {
             '.pv-btn:hover{border-color:var(--accent,#3fd2b0);color:var(--accent,#3fd2b0)}' +
             '.planner-ai-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.9rem}' +
             '.planner-ai-summary{font:500 13.5px/1.65 var(--font,sans-serif);color:var(--ink-2,#cfd9e3);margin-bottom:.5rem}' +
-            '.planner-ai-summary .tag{display:inline-block;background:var(--accent-soft,rgba(63,210,176,.12));border:1px solid rgba(63,210,176,.3);color:var(--accent,#3fd2b0);border-radius:999px;padding:.1rem .55rem;font:600 11.5px var(--font,sans-serif);margin:.1rem 0}';
+            '.planner-ai-summary .tag{display:inline-block;background:var(--accent-soft,rgba(63,210,176,.12));border:1px solid rgba(63,210,176,.3);color:var(--accent,#3fd2b0);border-radius:999px;padding:.1rem .55rem;font:600 11.5px var(--font,sans-serif);margin:.1rem 0}' +
+            '.planner-mode-chips{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;margin:.55rem 0 .2rem}' +
+            '.pmc-label{font:700 10.5px var(--font,sans-serif);text-transform:uppercase;letter-spacing:.12em;color:var(--faint,#7a8a9e);margin-right:.2rem}' +
+            '.planner-mode-chips .planner-chip{background:var(--surface-2,rgba(148,163,184,.06));border:1px solid var(--line,#2a3648);color:var(--ink-2,#cfd9e3);border-radius:999px;padding:.32rem .8rem;font:600 12px var(--font,sans-serif);cursor:pointer}' +
+            '.planner-mode-chips .planner-chip:hover{border-color:var(--accent,#3fd2b0);color:var(--accent,#3fd2b0)}';
         document.head.appendChild(st);
     }
     (function injectSettings() {
@@ -2642,6 +2773,30 @@ function setupPlanner() {
                 '<label><input type="checkbox" id="plnRest" checked> 😌 Rest</label>';
             inputRow.parentNode.insertBefore(set, inputRow);
         }
+    })();
+
+    (function injectExampleChips() {
+        /* example commands under the command box — one visible sample per style */
+        if (document.getElementById('plannerModeChips')) return;
+        var inputEl = document.getElementById('plannerAiInput');
+        var inputRow = inputEl ? inputEl.parentNode : null;
+        if (!inputRow || !inputRow.parentNode) return;
+        var EXAMPLES = [
+            ['🔥', 'Intense exam week', 'intense exam week, wake at 5, sleep at 11, past papers for math and physics'],
+            ['🔥', 'Grind Saturday — 8 hours', 'intense saturday, 8 hours, no gym'],
+            ['⚖️', 'Balanced week + gym & prayers', 'balanced full week routine with gym and prayers'],
+            ['⚖️', 'Tomorrow: physics in the evening', 'plan tomorrow, physics in the evening, balanced'],
+            ['🌿', 'Relaxed weekend recharge', 'relaxed weekend, late mornings, just revision and flashcards'],
+            ['🌿', 'Chill Sunday — 2h + friends', 'relaxed sunday, 2 hours of reading, friends in the evening, no gym'],
+            ['🎲', 'Surprise me', 'surprise me']
+        ];
+        var bar = document.createElement('div');
+        bar.id = 'plannerModeChips';
+        bar.className = 'planner-mode-chips';
+        bar.innerHTML = '<span class="pmc-label">Examples</span>' + EXAMPLES.map(function (e) {
+            return '<button type="button" class="planner-chip" data-prompt="' + escH(e[2]) + '" title="' + escH(e[2]) + '">' + e[0] + ' ' + escH(e[1]) + '</button>';
+        }).join('');
+        inputRow.parentNode.insertBefore(bar, inputRow.nextSibling);
     })();
 
     /* ---------------- wire buttons (once) ---------------- */
@@ -2687,7 +2842,7 @@ function setupPlanner() {
         }
     })();
 
-    renderPlanner();
+    renderPlanner()
 }
 
 
