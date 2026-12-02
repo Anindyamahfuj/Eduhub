@@ -269,6 +269,43 @@
         </div>
     </main>
     <footer class="footer"><p>© 2026 <span class="brand-highlight">Study</span>Hub · built for <span class="hl-cyan">focus</span> &amp; <span class="hl-magenta">growth</span></p></footer>
+
+<!-- ============================================================
+  TASK 2 · "Press Ctrl + K for details" hint for index.html
+  ------------------------------------------------------------
+  HOW TO USE: paste this whole block right BEFORE the closing
+  </body> tag of index.html.
+
+  NOTE: the improved command-palette.js already shows this same
+  pill automatically on every page it is loaded on. Use this
+  snippet only if you want the hint hardcoded in index.html as
+  well — the id is shared (cpHintPill), so you will never get
+  two pills at once.
+============================================================ -->
+<button type="button" id="cpHintPill" class="cpw-pill"
+        title="Open the command palette (Ctrl + K)"
+        aria-label="Press Control K for details — opens the command palette">
+  Press&nbsp;<kbd>Ctrl</kbd><span>&nbsp;+&nbsp;</span><kbd>K</kbd><span>&nbsp;for details</span>
+</button>
+
+<style>
+  .cpw-pill{position:fixed;right:18px;bottom:18px;z-index:9000;display:inline-flex;align-items:center;gap:5px;background:rgba(9,14,24,.85);border:1px solid rgba(148,163,184,.4);border-radius:999px;padding:8px 14px;color:#dbe4ee;font:600 12.5px/1 system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.35);transition:border-color .15s,color .15s,transform .15s}
+  .cpw-pill:hover{border-color:#5eead4;color:#5eead4;transform:translateY(-1px)}
+  .cpw-pill kbd{background:#1e293b;border:1px solid #334155;border-bottom-width:2px;border-radius:6px;padding:2px 6px;font:700 11px/1 ui-monospace,Consolas,monospace;color:#e2e8f0}
+  @media(max-width:520px){.cpw-pill{right:10px;bottom:10px;padding:7px 11px;font-size:11.5px}}
+</style>
+
+<script>
+  (function () {
+    var pill = document.getElementById('cpHintPill');
+    if (!pill) return;
+    pill.addEventListener('click', function () {
+      if (typeof window.initCommandPalette === 'function') window.initCommandPalette();
+      if (typeof window.openCommandPalette === 'function') { window.openCommandPalette(); }
+      else { console.warn('[cp] command-palette.js is not loaded on this page'); }
+    });
+  })();
+</script>    
 <script src="script.js"></script>
 <script src="eduhub-shortcuts.js"></script>
 <script src="eduhub-ai.js"></script>
