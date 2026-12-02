@@ -5456,8 +5456,27 @@ function openFile(fileId, mode) {
 }
 
 // ================================================================
-// COMMAND PALETTE v3 — every command verified, no-op-proof
+// COMMAND PALETTE v4 — improved & expanded (builds on v3)
 // Ctrl+K to open · Esc to close · ↑↓ navigate · Enter run · Tab autocomplete
+//
+// WHAT'S NEW IN v4 (nothing from v3 was removed):
+//   • Ctrl+K now works automatically — no initCommandPalette() call needed
+//   • "Press Ctrl + K for details" hint pill (bottom-right, click = open)
+//   • Study Tools group: Timer (5/10/25/45/60 min + custom), Stopwatch,
+//     Translator (auto-detect + 17 languages), Quick Tasks (saved list),
+//     Study Vault, Mark Analyzer
+//   • Instant calculator inside the palette: type =25*4+10 → Enter copies
+//   • Search the Web, Copy Page Link, Palette Help & Shortcuts
+//   • Timers survive page navigation (state kept in localStorage)
+//   • No-op-proof v2: unavailable actions now SAY SO via a toast instead
+//     of silently doing nothing
+//
+// WIRING (index.html):
+//   <script src="command-palette.js"></script>   ← same as before
+//   The hint pill is injected automatically on every page.
+//   To disable the pill on a page:
+//     <script src="command-palette.js" data-cp-hint="off"></script>
+//   or set window.studyHubCpHint = false before this file loads.
 // ================================================================
 (function () {
     'use strict';
@@ -5468,6 +5487,13 @@ function openFile(fileId, mode) {
         if (el) {
             el.click();
             return true;
+        }
+        return false;
+    }
+
+    function clickFirstPresent(ids) {
+        for (var i = 0; i < ids.length; i++) {
+            if (clickIfPresent(ids[i])) return true;
         }
         return false;
     }
@@ -5517,6 +5543,8 @@ function openFile(fileId, mode) {
                 // Simulate the shift-click path
                 var ev = new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true });
                 btn.dispatchEvent(ev);
+            } else {
+                cpToast('Blocker is not available on this page');
             }
         }
     }
@@ -5529,6 +5557,7 @@ function openFile(fileId, mode) {
         // Fallback: click the trash button
         var btn = document.getElementById('trashBtn');
         if (btn) btn.click();
+        else cpToast('Trash is not available on this page');
     }
 
     function openCalendarSafe() {
@@ -5545,11 +5574,123 @@ function openFile(fileId, mode) {
             if (typeof window.initCalendar === 'function') {
                 try { window.initCalendar(); } catch (e) {}
             }
+        } else {
+            cpToast('Calendar is not available on this page');
         }
     }
 
+    // ---------- Toast (self-contained, no dependencies) ----------
+    function cpToast(msg) {
+        if (typeof window.showToast === 'function') { window.showToast(msg); return; }
+        if (!document.body) return;
+        var wrap = document.getElementById('cpToastWrap');
+        if (!wrap) {
+            wrap = document.createElement('div');
+            wrap.id = 'cpToastWrap';
+            wrap.className = 'cpw-toastwrap';
+            document.body.appendChild(wrap);
+        }
+        var t = document.createElement('div');
+        t.className = 'cpw-toast';
+        t.textContent = msg;
+        wrap.appendChild(t);
+        while (wrap.children.length > 3) wrap.removeChild(wrap.firstChild);
+        setTimeout(function () {
+            t.style.opacity = '0';
+            t.style.transform = 'translateY(-6px)';
+            setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 220);
+        }, 2600);
+    }
+
+    // ---------- Clipboard (with legacy fallback) ----------
+    function legacyCopy(text) {
+        try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        } catch (e) {}
+    }
+
+    function copyText(text, okMsg) {
+        var done = function () { cpToast(okMsg || ('Copied: ' + text)); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, function () { legacyCopy(text); done(); });
+        } else {
+            legacyCopy(text);
+            done();
+        }
+    }
+
+    // ---------- Sound (timer done chime) ----------
+    var cpAudioCtx = null;
+    function ensureAudio() {
+        try {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (AC && !cpAudioCtx) cpAudioCtx = new AC();
+        } catch (e) {}
+    }
+    function beep(times) {
+        try {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            if (!cpAudioCtx) cpAudioCtx = new AC();
+            if (cpAudioCtx.state === 'suspended') cpAudioCtx.resume();
+            var n = Math.max(1, times || 1);
+            for (var i = 0; i < n; i++) {
+                (function (idx) {
+                    var o = cpAudioCtx.createOscillator();
+                    var g = cpAudioCtx.createGain();
+                    o.type = 'sine';
+                    o.frequency.value = 880;
+                    o.connect(g);
+                    g.connect(cpAudioCtx.destination);
+                    var t0 = cpAudioCtx.currentTime + idx * 0.35;
+                    g.gain.setValueAtTime(0.0001, t0);
+                    g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.03);
+                    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+                    o.start(t0);
+                    o.stop(t0 + 0.3);
+                })(i);
+            }
+        } catch (e) {}
+    }
+
+    // ---------- Tool targets (edit these to wire your own widgets) ----------
+    // Each tool tries, in order: scroll to selector → click a button id →
+    // scroll to any selector → navigate to the page.
+    var TOOL_TARGETS = {
+        calc:  { name: 'Calculator',    ids: ['calculatorBtn', 'calcBtn', 'openCalculator'],     selectors: ['.calculator-widget', '.calculator-card', '#calculatorWidget'],        page: 'calculator.html' },
+        vault: { name: 'Study Vault',   ids: ['studyVaultBtn', 'vaultBtn', 'vaultToggle'],       selectors: ['.study-vault', '.vault-widget', '#studyVault'],                       page: 'files.html' },
+        marks: { name: 'Mark Analyzer', ids: ['marksAnalyzerBtn', 'marksBtn', 'analyzerBtn'],    selectors: ['.marks-analyzer', '.marks-widget', '#marksAnalyzer', '.grade-analyzer'], page: 'index.html' }
+    };
+
+    function openToolTarget(key) {
+        var t = TOOL_TARGETS[key];
+        if (!t) return false;
+        if (clickFirstPresent(t.ids)) return true;
+        for (var i = 0; i < t.selectors.length; i++) {
+            if (scrollToSelector(t.selectors[i])) return true;
+        }
+        if (key === 'vault' && window.studyHubVault && typeof window.studyHubVault.open === 'function') {
+            window.studyHubVault.open();
+            return true;
+        }
+        var current = window.location.pathname.split('/').pop() || 'index.html';
+        if (current === t.page) {
+            cpToast(t.name + ': widget not found on this page — see TOOL_TARGETS in command-palette.js');
+            return true;
+        }
+        location.href = t.page;
+        return true;
+    }
+
     // ---------- Command registry ----------
-    // Groups: 'recent', 'go', 'do', 'make', 'tool', 'theme'
+    // Groups: 'recent', 'go', 'do', 'make', 'study', 'tool', 'theme', 'calc'
     var CP_COMMANDS = [
         // ---- Navigation ----
         { id: 'go.dash',    group: 'go', icon: '<i class="ph ph-rocket-launch" aria-hidden="true"></i>', label: 'Dashboard',         hint: 'home · overview · stats',    keywords: ['home','main','start','overview'], action: function () { location.href = 'index.html'; } },
@@ -5564,17 +5705,19 @@ function openFile(fileId, mode) {
         { id: 'go.notice',  group: 'go', icon: '<i class="ph ph-megaphone" aria-hidden="true"></i>', label: 'Notice',            hint: 'pinboard · bulletin',        keywords: ['notice','announce','bulletin'],   action: function () { location.href = 'notice.html'; } },
 
         // ---- Actions ----
-        { id: 'do.pomoStart', group: 'do', icon: '<i class="ph ph-play" aria-hidden="true"></i>',  label: 'Start Pomodoro',    hint: 'timer · focus 25',      keywords: ['pomo','timer','focus','start'],  action: function () { clickIfPresent('pomoStart'); } },
-        { id: 'do.pomoStop',  group: 'do', icon: '<i class="ph ph-stop" aria-hidden="true"></i>',  label: 'Stop Pomodoro',     hint: 'pause timer',           keywords: ['stop','pause','pomo'],           action: function () { clickIfPresent('pomoStop'); } },
-        { id: 'do.pomoReset', group: 'do', icon: '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>',  label: 'Reset Pomodoro',    hint: 'clear timer',           keywords: ['reset','clear','pomo'],          action: function () { clickIfPresent('pomoReset'); } },
-        { id: 'do.dwStart',   group: 'do', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',  label: 'Start Deep Work',   hint: 'flow · long focus',     keywords: ['deepwork','deep','flow','start'],action: function () { clickIfPresent('dwStart'); } },
-        { id: 'do.dwStop',    group: 'do', icon: '<i class="ph ph-pause" aria-hidden="true"></i>',  label: 'Stop Deep Work',    hint: 'end deep session',      keywords: ['deepwork','stop','end'],         action: function () { clickIfPresent('dwStop'); } },
-        { id: 'do.dwReset',   group: 'do', icon: '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>',  label: 'Reset Deep Work',   hint: 'clear deep timer',      keywords: ['deepwork','reset'],              action: function () { clickIfPresent('dwReset'); } },
-        { id: 'do.focusOn',   group: 'do', icon: '<i class="ph ph-lock-open" aria-hidden="true"></i>', label: 'Toggle Focus Mode', hint: 'do not disturb · zen',  keywords: ['focus','zen','distraction'],     action: function () { clickIfPresent('focusToggle'); } },
+        { id: 'do.pomoStart', group: 'do', icon: '<i class="ph ph-play" aria-hidden="true"></i>',  label: 'Start Pomodoro',    hint: 'timer · focus 25',      keywords: ['pomo','timer','focus','start'],  action: function () { if (!clickIfPresent('pomoStart')) cpToast('Pomodoro controls are not on this page'); } },
+        { id: 'do.pomoStop',  group: 'do', icon: '<i class="ph ph-stop" aria-hidden="true"></i>',  label: 'Stop Pomodoro',     hint: 'pause timer',           keywords: ['stop','pause','pomo'],           action: function () { if (!clickIfPresent('pomoStop')) cpToast('Pomodoro controls are not on this page'); } },
+        { id: 'do.pomoReset', group: 'do', icon: '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>',  label: 'Reset Pomodoro',    hint: 'clear timer',           keywords: ['reset','clear','pomo'],          action: function () { if (!clickIfPresent('pomoReset')) cpToast('Pomodoro controls are not on this page'); } },
+        { id: 'do.dwStart',   group: 'do', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',  label: 'Start Deep Work',   hint: 'flow · long focus',     keywords: ['deepwork','deep','flow','start'],action: function () { if (!clickIfPresent('dwStart')) cpToast('Deep Work controls are not on this page'); } },
+        { id: 'do.dwStop',    group: 'do', icon: '<i class="ph ph-pause" aria-hidden="true"></i>',  label: 'Stop Deep Work',    hint: 'end deep session',      keywords: ['deepwork','stop','end'],         action: function () { if (!clickIfPresent('dwStop')) cpToast('Deep Work controls are not on this page'); } },
+        { id: 'do.dwReset',   group: 'do', icon: '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>',  label: 'Reset Deep Work',   hint: 'clear deep timer',      keywords: ['deepwork','reset'],              action: function () { if (!clickIfPresent('dwReset')) cpToast('Deep Work controls are not on this page'); } },
+        { id: 'do.focusOn',   group: 'do', icon: '<i class="ph ph-lock-open" aria-hidden="true"></i>', label: 'Toggle Focus Mode', hint: 'do not disturb · zen',  keywords: ['focus','zen','distraction'],     action: function () { if (!clickIfPresent('focusToggle')) cpToast('Focus mode toggle is not on this page'); } },
         { id: 'do.blocker',   group: 'do', icon: '<i class="ph ph-shield-check" aria-hidden="true"></i>', label: 'Blocker Settings',  hint: 'block · distractions',  keywords: ['block','shield','distraction'],  action: openBlockerSettingsSafe },
         { id: 'do.blockerLog',group: 'do', icon: '<i class="ph ph-scroll" aria-hidden="true"></i>', label: 'Blocker Log',       hint: 'blocked attempts',      keywords: ['block','log','history'],         action: function () {
             if (window.studyHubBlocker && typeof window.studyHubBlocker.log === 'function') {
                 window.studyHubBlocker.log();
+            } else {
+                cpToast('Blocker log is not available on this page');
             }
         } },
 
@@ -5583,38 +5726,71 @@ function openFile(fileId, mode) {
         { id: 'make.habit',  group: 'make', icon: '<i class="ph ph-plus" aria-hidden="true"></i>', label: 'New Habit',  hint: 'create · add',    keywords: ['new','add','habit','create'], action: function () { goThenFocus('habits.html', 'habitInput'); } },
         { id: 'make.notice', group: 'make', icon: '<i class="ph ph-push-pin" aria-hidden="true"></i>', label: 'New Notice', hint: 'pin · announce',  keywords: ['new','add','notice','pin'],   action: function () { goThenFocus('notice.html', 'noticeInput'); } },
 
+        // ---- Study tools (v4) ----
+        { id: 'study.timer5',      group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 5 min',    hint: 'quick countdown',          keywords: ['timer','countdown','5','minutes','break'],              action: function () { startTimer(5); } },
+        { id: 'study.timer10',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 10 min',   hint: 'short sprint',             keywords: ['timer','countdown','10','minutes','sprint'],            action: function () { startTimer(10); } },
+        { id: 'study.timer25',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 25 min',   hint: 'pomodoro focus block',     keywords: ['timer','pomodoro','focus','25','minutes'],              action: function () { startTimer(25); } },
+        { id: 'study.timer45',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 45 min',   hint: 'long focus session',       keywords: ['timer','countdown','45','minutes','session'],           action: function () { startTimer(45); } },
+        { id: 'study.timer60',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 1 hour',   hint: 'deep work countdown',      keywords: ['timer','countdown','60','hour','deep'],                 action: function () { startTimer(60); } },
+        { id: 'study.timerCustom', group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Custom Timer…',          hint: 'pick any length',          keywords: ['timer','custom','minutes','countdown'],                 action: function () { openTimerModal(); } },
+        { id: 'study.stopwatch',   group: 'study', icon: '<i class="ph ph-stopwatch" aria-hidden="true"></i>',   label: 'Stopwatch',              hint: 'count up · track time',    keywords: ['stopwatch','count','up','track','time'],                action: function () { toggleStopwatch(); } },
+        { id: 'study.translate',   group: 'study', icon: '<i class="ph ph-translate" aria-hidden="true"></i>',   label: 'Translate Text…',        hint: 'translator · languages',   keywords: ['translate','translator','language','bangla','english'], action: function () { openTranslator(); } },
+        { id: 'study.tasks',       group: 'study', icon: '<i class="ph ph-list-checks" aria-hidden="true"></i>', label: 'Open Quick Tasks',       hint: 'todo · checklist',         keywords: ['task','tasks','todo','list','checklist'],               action: function () { openQuickTasks(true); } },
+        { id: 'study.addTask',     group: 'study', icon: '<i class="ph ph-plus-circle" aria-hidden="true"></i>', label: 'Add Quick Task',         hint: 'type text first, then run', keywords: ['task','add','new','todo'],                             action: function (q) { openQuickTasks(true, String(q || '')); } },
+        { id: 'study.vault',       group: 'study', icon: '<i class="ph ph-vault" aria-hidden="true"></i>',       label: 'Open Study Vault',       hint: 'materials · storage',      keywords: ['vault','storage','materials','files','resources'],      action: function () { openToolTarget('vault'); } },
+        { id: 'study.marks',       group: 'study', icon: '<i class="ph ph-chart-bar" aria-hidden="true"></i>',   label: 'Mark Analyzer',          hint: 'grades · results',         keywords: ['mark','marks','grade','grades','gpa','analyzer','result','score'], action: function () { openToolTarget('marks'); } },
+
         // ---- Tools ----
         { id: 'tool.trash',    group: 'tool', icon: '<i class="ph ph-trash" aria-hidden="true"></i>', label: 'Open Trash',        hint: 'restore · deleted',    keywords: ['trash','deleted','restore'],     action: openTrashSafe },
         { id: 'tool.calendar', group: 'tool', icon: '<i class="ph ph-calendar-blank" aria-hidden="true"></i>', label: 'Open Calendar',     hint: 'month · view',         keywords: ['calendar','month','date'],       action: openCalendarSafe },
-        { id: 'tool.calc',     group: 'tool', icon: '<i class="ph ph-calculator" aria-hidden="true"></i>', label: 'Jump to Calculator',hint: 'math · numbers',       keywords: ['calc','calculator','math'],      action: function () {
-            if (!scrollToSelector('.calculator-widget')) {
-                location.href = 'calculator.html';
-            }
-        } },
+        { id: 'tool.calc',     group: 'tool', icon: '<i class="ph ph-calculator" aria-hidden="true"></i>', label: 'Jump to Calculator',hint: 'math · numbers',       keywords: ['calc','calculator','math'],      action: function () { openToolTarget('calc'); } },
         { id: 'tool.search',   group: 'tool', icon: '<i class="ph ph-magnifying-glass" aria-hidden="true"></i>', label: 'Focus Quick Search',hint: 'search bar',           keywords: ['search','find','query'],         action: function () {
-            var inp = document.getElementById('searchInput');
-            if (inp) {
-                inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                inp.focus();
+            var ids = ['searchInput', 'quickSearch', 'globalSearch', 'pageSearch', 'searchBar'];
+            for (var i = 0; i < ids.length; i++) {
+                var el = document.getElementById(ids[i]);
+                if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    el.focus();
+                    if (el.select) el.select();
+                    return;
+                }
             }
+            var alt = document.querySelector('.search-bar input, #searchBar input, input[type="search"]');
+            if (alt) {
+                alt.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                alt.focus();
+                if (alt.select) alt.select();
+                return;
+            }
+            cpToast('No search bar found on this page');
         } },
+        { id: 'tool.webSearch', group: 'tool', icon: '<i class="ph ph-globe" aria-hidden="true"></i>', label: 'Search the Web', hint: 'google your query',    keywords: ['google','web','internet','online','search'], action: function (q) {
+            var s = String(q || '').replace(/^\s*[>@#=]\s*/, '').trim();
+            if (!s) { cpToast('Type what to search first, then run this command'); return; }
+            window.open('https://www.google.com/search?q=' + encodeURIComponent(s), '_blank');
+        } },
+        { id: 'tool.copyUrl',  group: 'tool', icon: '<i class="ph ph-link" aria-hidden="true"></i>', label: 'Copy Page Link', hint: 'share this page',      keywords: ['copy','url','link','share','address'], action: function () { copyText(window.location.href, 'Page link copied'); } },
+        { id: 'tool.help',     group: 'tool', icon: '<i class="ph ph-question" aria-hidden="true"></i>', label: 'Palette Help & Shortcuts', hint: 'keys · tips · prefixes', keywords: ['help','shortcut','keys','how','guide','tips'], action: function () { openHelpModal(); } },
 
         // ---- Appearance ----
         { id: 'theme.picker',  group: 'theme', icon: '<i class="ph ph-palette" aria-hidden="true"></i>', label: 'Customize Theme', hint: 'colors · wallpaper', keywords: ['theme','color','background','wallpaper'], action: function () {
             var b = document.querySelector('.theme-picker-fab');
             if (b) b.click();
+            else cpToast('Theme picker is not available on this page');
         } }
     ];
 
     // ---------- Group meta ----------
-    var GROUP_ORDER = ['recent', 'go', 'do', 'make', 'tool', 'theme'];
+    var GROUP_ORDER = ['recent', 'go', 'do', 'make', 'study', 'tool', 'theme'];
     var GROUP_META = {
         recent: { label: 'Recently Used', icon: '<i class="ph ph-clock" aria-hidden="true"></i>' },
         go:     { label: 'Go To',         icon: '<i class="ph ph-compass" aria-hidden="true"></i>' },
         do:     { label: 'Actions',       icon: '<i class="ph ph-lightning" aria-hidden="true"></i>' },
         make:   { label: 'Create',        icon: '<i class="ph ph-sparkle" aria-hidden="true"></i>' },
+        study:  { label: 'Study Tools',   icon: '<i class="ph ph-graduation-cap" aria-hidden="true"></i>' },
         tool:   { label: 'Tools',         icon: '<i class="ph ph-toolbox" aria-hidden="true"></i>' },
-        theme:  { label: 'Appearance',    icon: '<i class="ph ph-palette" aria-hidden="true"></i>' }
+        theme:  { label: 'Appearance',    icon: '<i class="ph ph-palette" aria-hidden="true"></i>' },
+        calc:   { label: 'Calculator',    icon: '<i class="ph ph-calculator" aria-hidden="true"></i>' }
     };
 
     // ---------- Recent uses ----------
@@ -5650,6 +5826,32 @@ function openFile(fileId, mode) {
         return { score: score, hits: hits };
     }
 
+    // ---------- Inline calculator (=math inside the palette) ----------
+    function looksLikeMath(query) {
+        var q = String(query || '').trim();
+        if (!q) return false;
+        if (q.charAt(0) === '=') return true;
+        return /^[0-9+\-*/().%\^\s]+$/.test(q) && /\d/.test(q) && /[+\-*/%^]/.test(q);
+    }
+
+    function evalMath(query) {
+        var expr = String(query || '').replace(/^\s*=\s*/, '').trim();
+        // "1,000" → "1000"
+        expr = expr.replace(/(\d),(?=\d)/g, '$1');
+        if (!expr || !/\d/.test(expr)) return null;
+        // Strict whitelist: digits and arithmetic operators only → safe to evaluate
+        if (!/^[0-9+\-*/().%\^\s]+$/.test(expr)) return null;
+        var js = expr
+            .replace(/(\d+(?:\.\d+)?)%/g, '($1/100)')   // 50% → (50/100)
+            .replace(/\^/g, '**');                       // 2^10 → 2**10
+        try {
+            var val = Function('"use strict"; return (' + js + ')')();
+            if (typeof val !== 'number' || !isFinite(val)) return null;
+            var rounded = Math.round(val * 1e10) / 1e10;
+            return { expr: expr, result: String(rounded) };
+        } catch (e) { return null; }
+    }
+
     // ---------- State ----------
     var cpActive = false;
     var cpSelectedIdx = 0;
@@ -5660,6 +5862,8 @@ function openFile(fileId, mode) {
 
     // ---------- Public init ----------
     function initCommandPalette() {
+        if (initCommandPalette.__wired) return;   // never register keys twice
+        initCommandPalette.__wired = true;
         document.addEventListener('keydown', function (e) {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
@@ -5697,17 +5901,18 @@ function openFile(fileId, mode) {
             '<div class="cp-content" role="dialog" aria-label="Command palette">',
                 '<div class="cp-input-wrap">',
                     '<span class="cp-prompt" aria-hidden="true">›</span>',
-                    '<input type="text" id="cpInput" placeholder="Type a command or search…" autocomplete="off" spellcheck="false" />',
+                    '<input type="text" id="cpInput" placeholder="Type a command, =math, or search…" autocomplete="off" spellcheck="false" />',
                     '<span class="cp-kbd-hint"><kbd>Esc</kbd></span>',
                 '</div>',
                 '<div class="cp-body">',
-                    '<div class="cp-results" id="cpResults"></div>',
+                    '<div class="cp-results" id="cpResults" role="listbox"></div>',
                     '<div class="cp-preview" id="cpPreview"></div>',
                 '</div>',
                 '<div class="cp-footer">',
                     '<span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>',
                     '<span><kbd>↵</kbd> run</span>',
                     '<span><kbd>Tab</kbd> autocomplete</span>',
+                    '<span><kbd>=</kbd> math</span>',
                     '<span class="cp-footer-spacer"></span>',
                     '<span id="cpCounter"></span>',
                 '</div>',
@@ -5744,7 +5949,7 @@ function openFile(fileId, mode) {
         var allowedGroups = null;
         if (raw.indexOf('>') === 0) allowedGroups = ['do', 'make'];
         else if (raw.indexOf('@') === 0) allowedGroups = ['go'];
-        else if (raw.indexOf('#') === 0) allowedGroups = ['tool', 'theme'];
+        else if (raw.indexOf('#') === 0) allowedGroups = ['tool', 'theme', 'study'];
 
         var recent = loadRecent();
         var pool = CP_COMMANDS.filter(function (c) {
@@ -5761,6 +5966,37 @@ function openFile(fileId, mode) {
         }).filter(function (x) { return x.score >= 0; });
 
         scored.sort(function (a, b) { return b.score - a.score; });
+
+        // Inline calculator: "=25*4+10" or a bare arithmetic query like "45*2+6"
+        if (query && allowedGroups === null && looksLikeMath(query)) {
+            var mres = evalMath(query);
+            if (mres) {
+                var r = mres.result;
+                scored.unshift({
+                    cmd: {
+                        id: 'calc.inline', group: 'calc',
+                        icon: '<i class="ph ph-calculator" aria-hidden="true"></i>',
+                        label: mres.expr + '  =  ' + r,
+                        hint: 'Press Enter to copy the result',
+                        keywords: [],
+                        action: function () { copyText(r); }
+                    },
+                    score: 100000, hits: []
+                });
+            } else if (query.charAt(0) === '=') {
+                scored.unshift({
+                    cmd: {
+                        id: 'calc.invalid', group: 'calc',
+                        icon: '<i class="ph ph-calculator" aria-hidden="true"></i>',
+                        label: 'Invalid expression',
+                        hint: 'Use numbers with  + − * / ( ) % ^  — e.g. =25*4+10',
+                        keywords: [],
+                        action: function () { cpToast('Use numbers with  + − * / ( ) % ^'); }
+                    },
+                    score: 99999, hits: []
+                });
+            }
+        }
 
         cpFiltered = [];
         if (!query) {
@@ -5799,15 +6035,18 @@ function openFile(fileId, mode) {
     }
 
     function runCommand(cmd) {
+        var q = cpInput ? cpInput.value : '';   // let actions read the typed query
         pushRecent(cmd.id);
         closeCommandPalette();
         setTimeout(function () {
-            try { cmd.action(); }
+            try { cmd.action(q); }
             catch (e) {
                 console.error('[cmd]', cmd.id, e);
                 // Last-resort fallback: warn the user
                 if (typeof window.showToast === 'function') {
                     window.showToast('Command failed: ' + cmd.label, 'err');
+                } else {
+                    cpToast('Command failed: ' + cmd.label);
                 }
             }
         }, 30);
@@ -5826,6 +6065,7 @@ function openFile(fileId, mode) {
                     '<div class="cp-empty-icon">🔍</div>' +
                     '<div class="cp-empty-title">No commands match</div>' +
                     '<div class="cp-empty-hint">Try a different word, or press <kbd>Esc</kbd> to close.</div>' +
+                    '<div class="cp-empty-hint">Tip: type <b>=25*4+10</b> to calculate, or try "timer", "translate", "tasks".</div>' +
                 '</div>';
             if (cpPreviewEl) cpPreviewEl.innerHTML = '';
             return;
@@ -5929,8 +6169,618 @@ function openFile(fileId, mode) {
         });
     }
 
-    // ---------- Boot: honor deferred focus from goThenFocus ----------
+    // ================================================================
+    // v4 TOOLKIT — styles, hint pill, timer, stopwatch, translator,
+    // quick tasks, help modal (all self-contained, prefix: cpw-)
+    // ================================================================
+
+    // ---------- Inject styles once ----------
+    function injectToolStyles() {
+        if (document.getElementById('cpwStyles')) return;
+        var st = document.createElement('style');
+        st.id = 'cpwStyles';
+        st.textContent = [
+            '.cpw-pill{position:fixed;right:18px;bottom:18px;z-index:9000;display:inline-flex;align-items:center;gap:5px;',
+            'background:rgba(9,14,24,.85);border:1px solid rgba(148,163,184,.4);border-radius:999px;padding:8px 14px;',
+            'color:#dbe4ee;font:600 12.5px/1 var(--font,system-ui,sans-serif);cursor:pointer;backdrop-filter:blur(8px);',
+            'box-shadow:0 6px 20px rgba(0,0,0,.35);transition:border-color .15s,color .15s,transform .15s}',
+            '.cpw-pill:hover{border-color:#5eead4;color:#5eead4;transform:translateY(-1px)}',
+            '.cpw-pill kbd,.cpw-card kbd,.cpw-help-keys kbd{background:#1e293b;border:1px solid #334155;border-bottom-width:2px;',
+            'border-radius:6px;padding:2px 6px;font:700 11px/1 ui-monospace,Consolas,monospace;color:#e2e8f0}',
+            '.cpw-stack{position:fixed;top:14px;right:14px;z-index:9100;display:flex;flex-direction:column;gap:8px;align-items:flex-end}',
+            '.cpw-timer{display:inline-flex;align-items:center;gap:8px;background:rgba(9,14,24,.9);border:1px solid rgba(148,163,184,.4);',
+            'border-radius:12px;padding:8px 10px;color:#dbe4ee;font:600 13px/1 var(--font,system-ui,sans-serif);',
+            'backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.35)}',
+            '.cpw-timer .cpw-ic{font-size:14px}',
+            '.cpw-timer .cpw-time{font:700 15px/1 ui-monospace,Consolas,monospace;color:#5eead4;min-width:52px;text-align:center}',
+            '.cpw-timer.cpw-done{border-color:#f87171}',
+            '.cpw-timer.cpw-done .cpw-time{color:#f87171;animation:cpwFlash 1s step-end infinite}',
+            '.cpw-btn{background:transparent;border:1px solid rgba(148,163,184,.4);color:#cbd5e1;border-radius:7px;',
+            'min-width:24px;height:24px;padding:0 4px;cursor:pointer;font:600 12px/1 system-ui,sans-serif}',
+            '.cpw-btn:hover{border-color:#5eead4;color:#5eead4}',
+            '@keyframes cpwFlash{50%{opacity:.25}}',
+            '.cpw-overlay{position:fixed;inset:0;z-index:9500;background:rgba(2,6,16,.62);display:flex;align-items:center;',
+            'justify-content:center;backdrop-filter:blur(3px);animation:cpwIn .16s ease}',
+            '.cpw-card{width:min(560px,92vw);max-height:82vh;overflow:auto;background:#0e1524;border:1px solid #2a3648;',
+            'border-radius:14px;padding:18px;color:#e2e8f0;box-shadow:0 24px 70px rgba(0,0,0,.55);',
+            'font:400 14px/1.5 var(--font,system-ui,sans-serif)}',
+            '.cpw-card-sm{width:min(340px,92vw)}',
+            '.cpw-card-title{display:flex;align-items:center;justify-content:space-between;',
+            'font:700 15px/1 var(--font,system-ui,sans-serif);margin-bottom:14px}',
+            '.cpw-card input[type="number"],.cpw-card input[type="text"],.cpw-card textarea,.cpw-card select{width:100%;',
+            'background:#131c2e;border:1px solid #2a3648;border-radius:9px;color:#e2e8f0;padding:9px 11px;',
+            'font:500 14px/1.4 var(--font,system-ui,sans-serif);outline:none;box-sizing:border-box}',
+            '.cpw-card input:focus,.cpw-card textarea:focus,.cpw-card select:focus{border-color:#5eead4}',
+            '.cpw-card textarea{resize:vertical;min-height:70px}',
+            '.cpw-langs{display:flex;gap:8px;align-items:center;margin-bottom:10px}',
+            '.cpw-langs select{flex:1}',
+            '.cpw-actions{display:flex;gap:8px;margin-top:12px;align-items:center}',
+            '.cpw-primary{flex:1;background:#14b8a6;border:1px solid #14b8a6;color:#04201c;border-radius:9px;padding:9px 14px;',
+            'font:700 13.5px/1 var(--font,system-ui,sans-serif);cursor:pointer}',
+            '.cpw-primary:hover{filter:brightness(1.08)}',
+            '.cpw-primary:disabled{opacity:.55;cursor:default}',
+            '.cpw-ghost{background:transparent;border:1px solid #2a3648;color:#cbd5e1;border-radius:9px;padding:9px 14px;',
+            'font:600 13.5px/1 var(--font,system-ui,sans-serif);cursor:pointer}',
+            '.cpw-ghost:hover{border-color:#5eead4;color:#5eead4}',
+            '.cpw-ghost:disabled{opacity:.45;cursor:default}',
+            '.cpw-result{margin-top:12px;background:#131c2e;border:1px dashed #2a3648;border-radius:9px;padding:11px 12px;',
+            'color:#a7f3d0;min-height:44px;white-space:pre-wrap;word-break:break-word}',
+            '.cpw-task{display:flex;align-items:center;gap:9px;padding:7px 4px;border-bottom:1px solid #1c2637}',
+            '.cpw-task:last-child{border-bottom:0}',
+            '.cpw-check{flex:0 0 20px;width:20px;height:20px;border-radius:6px;border:1px solid #3b4a60;',
+            'background:transparent;color:#5eead4;cursor:pointer;font:700 12px/1 system-ui}',
+            '.cpw-task.done .cpw-task-text{color:#64748b;text-decoration:line-through}',
+            '.cpw-task-text{flex:1;color:#dbe4ee;font:500 13.5px/1.4 var(--font,system-ui,sans-serif);word-break:break-word}',
+            '.cpw-del{background:transparent;border:0;color:#64748b;cursor:pointer;font:600 13px/1 system-ui;padding:2px 4px}',
+            '.cpw-del:hover{color:#f87171}',
+            '.cpw-taskadd{display:flex;gap:8px;margin:10px 0 6px}',
+            '.cpw-count{font:600 11.5px/1 var(--font,system-ui,sans-serif);color:#8ea0b5}',
+            '.cpw-help-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #1c2637;',
+            'font:500 13.5px/1.5 var(--font,system-ui,sans-serif)}',
+            '.cpw-help-row:last-child{border-bottom:0}',
+            '.cpw-help-row span:first-child{color:#c7d2df}',
+            '.cpw-tip{font:500 13px/1.5 var(--font,system-ui,sans-serif);color:#9fb0c3;padding:4px 0}',
+            '.cpw-toastwrap{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9900;display:flex;',
+            'flex-direction:column;gap:8px;align-items:center;pointer-events:none}',
+            '.cpw-toast{background:#0e1524;border:1px solid #334155;color:#e2e8f0;padding:9px 16px;border-radius:10px;',
+            'box-shadow:0 10px 30px rgba(0,0,0,.4);font:600 13px/1.3 var(--font,system-ui,sans-serif);max-width:88vw;',
+            'transition:opacity .2s,transform .2s;animation:cpwIn .16s ease}',
+            '@keyframes cpwIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}',
+            '@media(max-width:520px){.cpw-pill{right:10px;bottom:10px;padding:7px 11px;font-size:11.5px}',
+            '.cpw-stack{top:10px;right:10px}.cpw-card{padding:14px}}'
+        ].join('\n');
+        document.head.appendChild(st);
+    }
+
+    // ---------- Overlay helpers (modals) ----------
+    function closeOverlay(ov) {
+        if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+        if (ov && ov.__escHandler) document.removeEventListener('keydown', ov.__escHandler);
+    }
+    function escCloses(ov) {
+        ov.__escHandler = function (e) {
+            if (e.key === 'Escape') { e.preventDefault(); closeOverlay(ov); }
+        };
+        document.addEventListener('keydown', ov.__escHandler);
+    }
+    function openOverlay(id, innerHtml) {
+        var existing = document.getElementById(id);
+        if (existing) return existing;
+        var ov = document.createElement('div');
+        ov.id = id;
+        ov.className = 'cpw-overlay';
+        ov.innerHTML = innerHtml;
+        document.body.appendChild(ov);
+        ov.addEventListener('click', function (e) {
+            if (e.target === ov) { closeOverlay(ov); return; }
+            var c = e.target.closest ? e.target.closest('[data-cpw-close]') : null;
+            if (c) closeOverlay(ov);
+        });
+        escCloses(ov);
+        return ov;
+    }
+
+    // ---------- "Press Ctrl + K for details" hint pill ----------
+    function injectHintPill() {
+        if (!document.body) return;
+        if (document.getElementById('cpHintPill')) return;          // snippet already placed it
+        if (window.studyHubCpHint === false) return;
+        var sc = document.querySelector('script[data-cp-hint]');
+        if (sc && (sc.getAttribute('data-cp-hint') || '').toLowerCase() === 'off') return;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.id = 'cpHintPill';
+        b.className = 'cpw-pill';
+        b.title = 'Open the command palette (Ctrl + K)';
+        b.setAttribute('aria-label', 'Press Control K for details — opens the command palette');
+        b.innerHTML = '<span>Press</span><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span>for details</span>';
+        b.addEventListener('click', function () { openCommandPalette(); });
+        document.body.appendChild(b);
+    }
+
+    // ---------- Timer (survives page navigation via localStorage) ----------
+    var TIMER_KEY = 'studyHubCpTimer';
+    var timerState = null;   // { end, paused, remaining, total }
+    var timerInt = null;
+
+    function fmtClock(ms) {
+        var s = Math.max(0, Math.round(ms / 1000));
+        var hh = Math.floor(s / 3600);
+        var mm = Math.floor((s % 3600) / 60);
+        var ss = s % 60;
+        var mmss = (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
+        return hh > 0 ? hh + ':' + (mm < 10 ? '0' : '') + mmss : mmss;
+    }
+
+    function ensureTimerStack() {
+        var stack = document.getElementById('cpwStack');
+        if (!stack) {
+            stack = document.createElement('div');
+            stack.id = 'cpwStack';
+            stack.className = 'cpw-stack';
+            (document.body || document.documentElement).appendChild(stack);
+        }
+        return stack;
+    }
+
+    function saveTimerState() {
+        try {
+            if (!timerState) { localStorage.removeItem(TIMER_KEY); return; }
+            localStorage.setItem(TIMER_KEY, JSON.stringify({
+                end: timerState.end, paused: timerState.paused,
+                remaining: timerState.remaining, total: timerState.total
+            }));
+        } catch (e) {}
+    }
+
+    function startTimer(minutes) {
+        minutes = parseFloat(minutes);
+        if (!(minutes > 0)) { cpToast('Enter a valid number of minutes'); return; }
+        if (minutes > 600) minutes = 600;
+        var ms = Math.round(minutes * 60000);
+        timerState = { end: Date.now() + ms, paused: false, remaining: ms, total: ms };
+        saveTimerState();
+        ensureAudio();
+        ensureTimerWidget();
+        cpToast('Timer started · ' + fmtClock(ms));
+        tickTimer();
+    }
+
+    function tickTimer() {
+        if (timerInt) clearInterval(timerInt);
+        timerInt = setInterval(function () {
+            if (!timerState) { clearInterval(timerInt); timerInt = null; return; }
+            if (!timerState.paused) {
+                timerState.remaining = timerState.end - Date.now();
+                if (timerState.remaining <= 0) finishTimer();
+            }
+            updateTimerWidget();
+        }, 400);
+        updateTimerWidget();
+    }
+
+    function finishTimer() {
+        if (timerInt) { clearInterval(timerInt); timerInt = null; }
+        timerState = null;
+        try { localStorage.removeItem(TIMER_KEY); } catch (e) {}
+        beep(3);
+        cpToast('⏰ Timer finished — great work!');
+        var pill = document.getElementById('cpwTimerPill');
+        if (pill) {
+            pill.classList.add('cpw-done');
+            var t = pill.querySelector('.cpw-time');
+            if (t) t.textContent = '00:00';
+        }
+    }
+
+    function pauseTimer() {
+        if (!timerState || timerState.paused) return;
+        timerState.paused = true;
+        timerState.remaining = Math.max(0, timerState.end - Date.now());
+        saveTimerState();
+        updateTimerWidget();
+    }
+
+    function resumeTimer() {
+        if (!timerState || !timerState.paused) return;
+        timerState.paused = false;
+        timerState.end = Date.now() + timerState.remaining;
+        saveTimerState();
+        updateTimerWidget();
+    }
+
+    function resetTimer() {
+        if (!timerState) return;
+        var ms = timerState.total;
+        timerState = { end: Date.now() + ms, paused: false, remaining: ms, total: ms };
+        saveTimerState();
+        var pill = document.getElementById('cpwTimerPill');
+        if (pill) pill.classList.remove('cpw-done');
+        updateTimerWidget();
+    }
+
+    function stopTimer() {
+        if (timerInt) { clearInterval(timerInt); timerInt = null; }
+        timerState = null;
+        try { localStorage.removeItem(TIMER_KEY); } catch (e) {}
+        var pill = document.getElementById('cpwTimerPill');
+        if (pill && pill.parentNode) pill.parentNode.removeChild(pill);
+    }
+
+    function updateTimerWidget() {
+        var pill = document.getElementById('cpwTimerPill');
+        if (!pill) return;
+        var t = pill.querySelector('.cpw-time');
+        if (t && timerState) {
+            t.textContent = fmtClock(timerState.paused ? timerState.remaining : Math.max(0, timerState.end - Date.now()));
+        }
+        var pb = pill.querySelector('[data-timer-act="pause"]');
+        if (pb) pb.textContent = (timerState && timerState.paused) ? '▶' : '⏸';
+    }
+
+    function ensureTimerWidget() {
+        var stack = ensureTimerStack();
+        var pill = document.getElementById('cpwTimerPill');
+        if (pill) { pill.classList.remove('cpw-done'); return pill; }
+        pill = document.createElement('div');
+        pill.id = 'cpwTimerPill';
+        pill.className = 'cpw-timer';
+        pill.innerHTML = '<span class="cpw-ic">⏰</span>' +
+            '<span class="cpw-time">00:00</span>' +
+            '<button type="button" class="cpw-btn" data-timer-act="pause" title="Pause / resume">⏸</button>' +
+            '<button type="button" class="cpw-btn" data-timer-act="reset" title="Restart">↺</button>' +
+            '<button type="button" class="cpw-btn" data-timer-act="stop" title="Stop timer">✕</button>';
+        stack.appendChild(pill);
+        pill.addEventListener('click', function (e) {
+            var act = (e.target && e.target.getAttribute) ? e.target.getAttribute('data-timer-act') : null;
+            if (!act) return;
+            if (act === 'pause') { if (timerState && timerState.paused) resumeTimer(); else pauseTimer(); }
+            else if (act === 'reset') resetTimer();
+            else if (act === 'stop') stopTimer();
+        });
+        return pill;
+    }
+
+    function restoreTimer() {
+        if (!document.body) return;
+        var saved = null;
+        try { saved = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); } catch (e) {}
+        if (!saved || typeof saved.end !== 'number') return;
+        if (saved.paused && saved.remaining > 0) {
+            timerState = { end: saved.end, paused: true, remaining: saved.remaining, total: saved.total || saved.remaining };
+            ensureTimerWidget();
+            tickTimer();
+        } else if (!saved.paused && saved.end > Date.now() + 300) {
+            timerState = { end: saved.end, paused: false, remaining: saved.end - Date.now(), total: saved.total };
+            ensureTimerWidget();
+            tickTimer();
+        } else {
+            try { localStorage.removeItem(TIMER_KEY); } catch (e) {}
+        }
+    }
+
+    function openTimerModal() {
+        if (document.getElementById('cpwTimerModal')) return;
+        var ov = openOverlay('cpwTimerModal',
+            '<div class="cpw-card cpw-card-sm" role="dialog" aria-label="Custom timer">' +
+                '<div class="cpw-card-title"><span>⏰ Custom Timer</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
+                '<label style="display:block;font:600 11px/1 var(--font,system-ui,sans-serif);text-transform:uppercase;letter-spacing:.08em;color:#8ea0b5;margin:0 0 6px">Minutes</label>' +
+                '<input type="number" id="cpwTimerMin" min="0.5" max="600" step="0.5" value="10">' +
+                '<div class="cpw-actions">' +
+                    '<button type="button" class="cpw-primary" id="cpwTimerGo">Start timer</button>' +
+                    '<button type="button" class="cpw-ghost" data-cpw-close>Cancel</button>' +
+                '</div>' +
+            '</div>');
+        var inp = ov.querySelector('#cpwTimerMin');
+        var go = ov.querySelector('#cpwTimerGo');
+        go.addEventListener('click', function () {
+            var v = parseFloat(inp.value);
+            closeOverlay(ov);
+            startTimer(v);
+        });
+        inp.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); go.click(); }
+        });
+        setTimeout(function () { inp.focus(); inp.select(); }, 60);
+    }
+
+    // ---------- Stopwatch ----------
+    var swState = null;   // { running, startTs, acc }
+    var swInt = null;
+
+    function swElapsed() {
+        if (!swState) return 0;
+        return swState.acc + (swState.running ? Date.now() - swState.startTs : 0);
+    }
+
+    function updateStopwatchWidget() {
+        var pill = document.getElementById('cpwStopwatchPill');
+        if (!pill) return;
+        var t = pill.querySelector('.cpw-time');
+        if (t) t.textContent = fmtClock(swElapsed());
+        var pb = pill.querySelector('[data-sw-act="pause"]');
+        if (pb && swState) pb.textContent = swState.running ? '⏸' : '▶';
+    }
+
+    function tickStopwatch() {
+        if (swInt) clearInterval(swInt);
+        swInt = setInterval(function () {
+            if (!swState) { clearInterval(swInt); swInt = null; return; }
+            updateStopwatchWidget();
+        }, 250);
+        updateStopwatchWidget();
+    }
+
+    function ensureStopwatchWidget() {
+        var stack = ensureTimerStack();
+        var pill = document.getElementById('cpwStopwatchPill');
+        if (pill) return pill;
+        pill = document.createElement('div');
+        pill.id = 'cpwStopwatchPill';
+        pill.className = 'cpw-timer';
+        pill.innerHTML = '<span class="cpw-ic">⏱</span>' +
+            '<span class="cpw-time">00:00</span>' +
+            '<button type="button" class="cpw-btn" data-sw-act="pause" title="Pause / resume">⏸</button>' +
+            '<button type="button" class="cpw-btn" data-sw-act="reset" title="Reset to zero">↺</button>' +
+            '<button type="button" class="cpw-btn" data-sw-act="stop" title="Close stopwatch">✕</button>';
+        stack.appendChild(pill);
+        pill.addEventListener('click', function (e) {
+            var act = (e.target && e.target.getAttribute) ? e.target.getAttribute('data-sw-act') : null;
+            if (!act) return;
+            if (act === 'pause') {
+                if (swState && swState.running) { swState.acc = swElapsed(); swState.running = false; }
+                else if (swState) { swState.running = true; swState.startTs = Date.now(); }
+                updateStopwatchWidget();
+            } else if (act === 'reset') {
+                if (swState) { swState.acc = 0; swState.running = true; swState.startTs = Date.now(); }
+                updateStopwatchWidget();
+            } else if (act === 'stop') {
+                if (swInt) { clearInterval(swInt); swInt = null; }
+                swState = null;
+                if (pill.parentNode) pill.parentNode.removeChild(pill);
+            }
+        });
+        return pill;
+    }
+
+    function toggleStopwatch() {
+        var pill = document.getElementById('cpwStopwatchPill');
+        if (pill && swState) {
+            if (swState.running) { swState.acc = swElapsed(); swState.running = false; }
+            else { swState.running = true; swState.startTs = Date.now(); }
+            updateStopwatchWidget();
+            return;
+        }
+        swState = { running: true, startTs: Date.now(), acc: 0 };
+        ensureStopwatchWidget();
+        tickStopwatch();
+        cpToast('Stopwatch started');
+    }
+
+    // ---------- Translator (Google endpoint → MyMemory fallback) ----------
+    var LANGS = [
+        ['auto', 'Auto-detect'], ['en', 'English'], ['bn', 'Bangla / বাংলা'],
+        ['hi', 'Hindi / हिन्दी'], ['ur', 'Urdu / اردو'], ['ar', 'Arabic / العربية'],
+        ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['tr', 'Turkish'],
+        ['id', 'Indonesian'], ['ms', 'Malay'], ['zh-CN', 'Chinese'], ['ja', 'Japanese'],
+        ['ko', 'Korean'], ['ru', 'Russian'], ['pt', 'Portuguese'], ['it', 'Italian']
+    ];
+
+    function langOptions(selected) {
+        return LANGS.map(function (l) {
+            return '<option value="' + l[0] + '"' + (l[0] === selected ? ' selected' : '') + '>' + escapeHtml(l[1]) + '</option>';
+        }).join('');
+    }
+
+    function openTranslator() {
+        if (document.getElementById('cpwTranslateModal')) return;
+        var ov = openOverlay('cpwTranslateModal',
+            '<div class="cpw-card" role="dialog" aria-label="Translator">' +
+                '<div class="cpw-card-title"><span>🌐 Translate</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
+                '<div class="cpw-langs">' +
+                    '<select id="cpwFrom">' + langOptions('auto') + '</select>' +
+                    '<button type="button" class="cpw-btn" id="cpwSwap" title="Swap languages">⇄</button>' +
+                    '<select id="cpwTo">' + langOptions('en') + '</select>' +
+                '</div>' +
+                '<textarea id="cpwSrc" rows="3" placeholder="Type or paste text to translate…" maxlength="2000"></textarea>' +
+                '<div class="cpw-actions">' +
+                    '<button type="button" class="cpw-primary" id="cpwGo">Translate</button>' +
+                    '<button type="button" class="cpw-ghost" id="cpwCopy" disabled>Copy</button>' +
+                '</div>' +
+                '<div class="cpw-result" id="cpwOut">Translation appears here.</div>' +
+            '</div>');
+        var fromSel = ov.querySelector('#cpwFrom');
+        var toSel = ov.querySelector('#cpwTo');
+        var src = ov.querySelector('#cpwSrc');
+        var out = ov.querySelector('#cpwOut');
+        var go = ov.querySelector('#cpwGo');
+        var copyBtn = ov.querySelector('#cpwCopy');
+
+        function translateNow() {
+            var q = src.value.trim();
+            if (!q) { out.textContent = 'Type some text first.'; return; }
+            var sl = fromSel.value;
+            var tl = toSel.value;
+            go.disabled = true;
+            go.textContent = 'Translating…';
+            var url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' +
+                encodeURIComponent(sl) + '&tl=' + encodeURIComponent(tl) + '&dt=t&q=' + encodeURIComponent(q);
+            fetch(url)
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    var segs = (data && data[0]) || [];
+                    var txt = segs.map(function (s) { return (s && s[0]) || ''; }).join('');
+                    if (!txt) throw new Error('empty');
+                    if (sl === 'auto' && data[2]) {
+                        var opt = fromSel.querySelector('option[value="' + data[2] + '"]');
+                        if (opt) fromSel.value = data[2];
+                    }
+                    out.textContent = txt;
+                    copyBtn.disabled = false;
+                    go.disabled = false;
+                    go.textContent = 'Translate';
+                })
+                .catch(function () {
+                    // Fallback: MyMemory (needs an explicit source language)
+                    if (sl !== 'auto') {
+                        fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(q) +
+                              '&langpair=' + encodeURIComponent(sl) + '|' + encodeURIComponent(tl))
+                            .then(function (r) { return r.json(); })
+                            .then(function (d) {
+                                var txt = d && d.responseData && d.responseData.translatedText;
+                                if (!txt || String(txt).indexOf('MYMEMORY WARNING') !== -1) throw new Error('no');
+                                out.textContent = txt;
+                                copyBtn.disabled = false;
+                            })
+                            .catch(function () {
+                                out.textContent = 'Translation failed — check your internet connection and try again.';
+                            })
+                            .then(function () { go.disabled = false; go.textContent = 'Translate'; });
+                    } else {
+                        out.textContent = 'Translation failed — check your internet connection, or pick a source language instead of Auto-detect.';
+                        go.disabled = false;
+                        go.textContent = 'Translate';
+                    }
+                });
+        }
+
+        go.addEventListener('click', translateNow);
+        copyBtn.addEventListener('click', function () { copyText(out.textContent, 'Translation copied'); });
+        ov.querySelector('#cpwSwap').addEventListener('click', function () {
+            if (fromSel.value === 'auto') { cpToast('Pick a source language first to swap'); return; }
+            var f = fromSel.value;
+            fromSel.value = toSel.value;
+            toSel.value = f;
+        });
+        src.addEventListener('keydown', function (e) {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); translateNow(); }
+        });
+        setTimeout(function () { src.focus(); }, 60);
+    }
+
+    // ---------- Quick Tasks (saved on this device) ----------
+    var TASKS_KEY = 'studyHubQuickTasks';
+
+    function loadTasks() {
+        try {
+            var a = JSON.parse(localStorage.getItem(TASKS_KEY) || '[]');
+            return Array.isArray(a) ? a : [];
+        } catch (e) { return []; }
+    }
+
+    function saveTasks(a) {
+        try { localStorage.setItem(TASKS_KEY, JSON.stringify(a)); } catch (e) {}
+    }
+
+    function renderTasksPanel() {
+        var listEl = document.getElementById('cpwTaskList');
+        if (!listEl) return;
+        var tasks = loadTasks();
+        if (!tasks.length) {
+            listEl.innerHTML = '<div class="cpw-result" style="color:#8ea0b5">No tasks yet — add your first one above.</div>';
+        } else {
+            listEl.innerHTML = tasks.map(function (t, i) {
+                return '<div class="cpw-task' + (t.done ? ' done' : '') + '" data-i="' + i + '">' +
+                    '<button type="button" class="cpw-check" title="Toggle done">' + (t.done ? '✓' : '') + '</button>' +
+                    '<span class="cpw-task-text">' + escapeHtml(t.t) + '</span>' +
+                    '<button type="button" class="cpw-del" data-del title="Delete">✕</button></div>';
+            }).join('');
+        }
+        var open = tasks.filter(function (t) { return !t.done; }).length;
+        var countEl = document.getElementById('cpwTaskCount');
+        if (countEl) countEl.textContent = tasks.length ? (open + ' open · ' + (tasks.length - open) + ' done') : 'Nothing pending 🎉';
+    }
+
+    function openQuickTasks(focusAdd, prefill) {
+        if (document.getElementById('cpwTasksModal')) { renderTasksPanel(); return; }
+        var ov = openOverlay('cpwTasksModal',
+            '<div class="cpw-card cpw-card-sm" role="dialog" aria-label="Quick tasks">' +
+                '<div class="cpw-card-title"><span>✅ Quick Tasks</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
+                '<div class="cpw-taskadd">' +
+                    '<input type="text" id="cpwTaskIn" placeholder="Add a task — e.g. Revise physics ch 4" maxlength="120">' +
+                    '<button type="button" class="cpw-primary" id="cpwTaskAdd" style="flex:0 0 auto">Add</button>' +
+                '</div>' +
+                '<div id="cpwTaskList"></div>' +
+                '<div class="cpw-actions" style="justify-content:space-between">' +
+                    '<span class="cpw-count" id="cpwTaskCount"></span>' +
+                    '<button type="button" class="cpw-ghost" id="cpwTaskClear">Clear done</button>' +
+                '</div>' +
+            '</div>');
+        var inp = ov.querySelector('#cpwTaskIn');
+        if (prefill && String(prefill).trim()) inp.value = String(prefill).replace(/^\s*[>@#=]\s*/, '').trim();
+
+        function addFromInput() {
+            var v = inp.value.trim();
+            if (!v) return;
+            var tasks = loadTasks();
+            tasks.unshift({ t: v, done: false, ts: Date.now() });
+            saveTasks(tasks);
+            inp.value = '';
+            renderTasksPanel();
+        }
+        ov.querySelector('#cpwTaskAdd').addEventListener('click', addFromInput);
+        inp.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); addFromInput(); }
+        });
+        ov.querySelector('#cpwTaskClear').addEventListener('click', function () {
+            saveTasks(loadTasks().filter(function (t) { return !t.done; }));
+            renderTasksPanel();
+        });
+        ov.querySelector('#cpwTaskList').addEventListener('click', function (e) {
+            var row = e.target.closest ? e.target.closest('.cpw-task') : null;
+            if (!row) return;
+            var i = parseInt(row.getAttribute('data-i'), 10);
+            var tasks = loadTasks();
+            if (!tasks[i]) return;
+            if (e.target.closest('[data-del]')) tasks.splice(i, 1);
+            else tasks[i].done = !tasks[i].done;
+            saveTasks(tasks);
+            renderTasksPanel();
+        });
+
+        renderTasksPanel();
+        if (focusAdd !== false) setTimeout(function () { inp.focus(); }, 60);
+    }
+
+    // ---------- Help modal ----------
+    function openHelpModal() {
+        if (document.getElementById('cpwHelpModal')) return;
+        var rows = [
+            ['Open / close the palette', '<kbd>Ctrl</kbd> + <kbd>K</kbd>'],
+            ['Close the palette', '<kbd>Esc</kbd>'],
+            ['Move selection', '<kbd>↑</kbd> <kbd>↓</kbd>'],
+            ['Run the selected command', '<kbd>↵</kbd> Enter'],
+            ['Autocomplete the selected command', '<kbd>Tab</kbd>'],
+            ['Jump to first / last result', '<kbd>Home</kbd> / <kbd>End</kbd>'],
+            ['Show only actions &amp; create', 'type <kbd>&gt;</kbd> first'],
+            ['Show only pages', 'type <kbd>@</kbd> first'],
+            ['Show only tools', 'type <kbd>#</kbd> first'],
+            ['Instant calculator', 'type <kbd>=</kbd> then math — e.g. =25*4+10']
+        ];
+        var tips = [
+            'Timers keep counting even if you navigate to another page of the app.',
+            'The bottom-right pill also opens the palette — one click.',
+            'Recently used commands float to the top automatically.',
+            'Translate supports auto-detect; Quick Tasks are saved on this device.',
+            'Type part of a name — fuzzy search finds it ("pomo" → Start Pomodoro).'
+        ];
+        openOverlay('cpwHelpModal',
+            '<div class="cpw-card" role="dialog" aria-label="Command palette help">' +
+                '<div class="cpw-card-title"><span>❓ Command Palette — Help</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
+                rows.map(function (r) {
+                    return '<div class="cpw-help-row"><span>' + r[0] + '</span><span class="cpw-help-keys">' + r[1] + '</span></div>';
+                }).join('') +
+                '<div style="margin-top:14px;font:600 11px/1 var(--font,system-ui,sans-serif);text-transform:uppercase;letter-spacing:.08em;color:#8ea0b5">Tips</div>' +
+                tips.map(function (t) { return '<div class="cpw-tip">💡 ' + t + '</div>'; }).join('') +
+            '</div>');
+    }
+
+    // ---------- Boot: styles + keys + pill + timer restore + deferred focus ----------
     function boot() {
+        injectToolStyles();
+        initCommandPalette();   // guarded inside — safe even if called twice
+        injectHintPill();       // "Press Ctrl + K for details"
+        restoreTimer();         // resume a timer started on another page
         try {
             var wantFocus = sessionStorage.getItem('studyHubFocusAfterNav');
             if (wantFocus) {
@@ -5951,6 +6801,13 @@ function openFile(fileId, mode) {
     window.initCommandPalette = initCommandPalette;
     window.openCommandPalette = openCommandPalette;
     window.closeCommandPalette = closeCommandPalette;
+    window.studyHubPaletteTools = {
+        startTimer: startTimer,
+        stopTimer: stopTimer,
+        openTranslator: openTranslator,
+        openQuickTasks: openQuickTasks,
+        openHelp: openHelpModal
+    };
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', boot);
