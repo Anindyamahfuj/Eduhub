@@ -2775,28 +2775,12 @@ function setupPlanner() {
         }
     })();
 
-    (function injectExampleChips() {
-        /* example commands under the command box — one visible sample per style */
-        if (document.getElementById('plannerModeChips')) return;
-        var inputEl = document.getElementById('plannerAiInput');
-        var inputRow = inputEl ? inputEl.parentNode : null;
-        if (!inputRow || !inputRow.parentNode) return;
-        var EXAMPLES = [
-            ['🔥', 'Intense exam week', 'intense exam week, wake at 5, sleep at 11, past papers for math and physics'],
-            ['🔥', 'Grind Saturday — 8 hours', 'intense saturday, 8 hours, no gym'],
-            ['⚖️', 'Balanced week + gym & prayers', 'balanced full week routine with gym and prayers'],
-            ['⚖️', 'Tomorrow: physics in the evening', 'plan tomorrow, physics in the evening, balanced'],
-            ['🌿', 'Relaxed weekend recharge', 'relaxed weekend, late mornings, just revision and flashcards'],
-            ['🌿', 'Chill Sunday — 2h + friends', 'relaxed sunday, 2 hours of reading, friends in the evening, no gym'],
-            ['🎲', 'Surprise me', 'surprise me']
-        ];
-        var bar = document.createElement('div');
-        bar.id = 'plannerModeChips';
-        bar.className = 'planner-mode-chips';
-        bar.innerHTML = '<span class="pmc-label">Examples</span>' + EXAMPLES.map(function (e) {
-            return '<button type="button" class="planner-chip" data-prompt="' + escH(e[2]) + '" title="' + escH(e[2]) + '">' + e[0] + ' ' + escH(e[1]) + '</button>';
-        }).join('');
-        inputRow.parentNode.insertBefore(bar, inputRow.nextSibling);
+    /* the injected "Examples" chip row was removed on request —
+       the app's own preset chips (below the command box) remain.
+       also strip any stray copy left behind by an older cached version */
+    (function removeExampleChips() {
+        var stray = document.getElementById('plannerModeChips');
+        if (stray && stray.parentNode) stray.parentNode.removeChild(stray);
     })();
 
     /* ---------------- wire buttons (once) ---------------- */
@@ -2844,7 +2828,6 @@ function setupPlanner() {
 
     renderPlanner()
 }
-
 
 // ================================================================
 // FLASHCARDS v2 — professional spaced-repetition flashcards
