@@ -277,10 +277,11 @@
   </body> tag of index.html.
 
   NOTE: the improved command-palette.js already shows this same
-  pill automatically on every page it is loaded on. Use this
-  snippet only if you want the hint hardcoded in index.html as
-  well — the id is shared (cpHintPill), so you will never get
-  two pills at once.
+  pill automatically on every page it is loaded on, and it auto-
+  adjusts the pill position so floating buttons (Study Vault /
+  Mark Analyzer) never overlap it. Use this snippet only if you
+  want the hint hardcoded in index.html as well — the id is
+  shared (cpHintPill), so you will never get two pills at once.
 ============================================================ -->
 <button type="button" id="cpHintPill" class="cpw-pill"
         title="Open the command palette (Ctrl + K)"
@@ -294,6 +295,19 @@
   .cpw-pill kbd{background:#1e293b;border:1px solid #334155;border-bottom-width:2px;border-radius:6px;padding:2px 6px;font:700 11px/1 ui-monospace,Consolas,monospace;color:#e2e8f0}
   @media(max-width:520px){.cpw-pill{right:10px;bottom:10px;padding:7px 11px;font-size:11.5px}}
 </style>
+
+<script>
+  (function () {
+    var pill = document.getElementById('cpHintPill');
+    if (!pill) return;
+    pill.addEventListener('click', function () {
+      if (typeof window.initCommandPalette === 'function') window.initCommandPalette();
+      if (typeof window.openCommandPalette === 'function') { window.openCommandPalette(); }
+      else { console.warn('[cp] command-palette.js is not loaded on this page'); }
+    });
+  })();
+</script>
+<!-- ================== end Ctrl+K hint ====================== -->
 
 <script>
   (function () {
