@@ -5470,6 +5470,10 @@ function openFile(fileId, mode) {
 //   • Timers survive page navigation (state kept in localStorage)
 //   • No-op-proof v2: unavailable actions now SAY SO via a toast instead
 //     of silently doing nothing
+//   • No-overlap guarantee: floating corner buttons (Study Vault, Mark
+//     Analyzer, back-to-top FABs…) are nudged a bit upward so they never
+//     sit under the "Press Ctrl + K" pill — and if anything still
+//     collides, the pill itself lifts above the stack automatically
 //
 // WIRING (index.html):
 //   <script src="command-palette.js"></script>   ← same as before
@@ -5477,6 +5481,10 @@ function openFile(fileId, mode) {
 //   To disable the pill on a page:
 //     <script src="command-palette.js" data-cp-hint="off"></script>
 //   or set window.studyHubCpHint = false before this file loads.
+//
+//   Optional pill control (set any time, e.g. in your own script):
+//     window.studyHubCpPillOffset = 120;   // pin the pill's bottom offset (px)
+//     window.studyHubCpNoLift = true;      // never move YOUR buttons — pill dodges instead
 // ================================================================
 (function () {
     'use strict';
@@ -6281,9 +6289,111 @@ function openFile(fileId, mode) {
     }
 
     // ---------- "Press Ctrl + K for details" hint pill ----------
+    // Placement engine: your app's floating buttons (Study Vault, Mark
+    // Analyzer, etc.) also live in the bottom-right corner. To avoid any
+    // overlap, those buttons are nudged a bit upward; if something still
+    // collides, the pill lifts itself above the stack instead.
+    var CORNER_ZONE = 150;                        // px around the bottom-right corner
+    var CORNER_MIN = 30, CORNER_MAX = 92;         // plausible floating-button sizes
+    var pillPlacementWired = false;
+
+    function pillManualOffset() {
+        if (typeof window.studyHubCpPillOffset === 'number') return window.studyHubCpPillOffset;
+        var sc = document.querySelector('script[data-cp-pill-bottom]');
+        if (sc) {
+            var v = parseFloat(sc.getAttribute('data-cp-pill-bottom'));
+            if (v > 0) return v;
+        }
+        return null;
+    }
+
+    function cornerCandidates() {
+        var vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+        var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+        var out = [];
+        var sel = 'button, a, [class*="fab"], [class*="float"], [class*="btn"], [class*="button"], ' +
+                  '[class*="icon"], [class*="action"], [class*="dock"], [class*="quick"], [class*="tool"], ' +
+                  '[class*="vault"], [class*="analyzer"], [id*="fab"], [id*="vault"], [id*="analyzer"], [id*="mark"]';
+        var all = document.querySelectorAll(sel);
+        for (var i = 0; i < all.length; i++) {
+            var el = all[i];
+            if (!el || !el.getBoundingClientRect) continue;
+            if (el.id === 'cpHintPill') continue;
+            if (el.closest && (el.closest('#cpwStack') || el.closest('.command-palette') || el.closest('.cpw-overlay'))) continue;
+            var r = el.getBoundingClientRect();
+            if (!r || r.width < CORNER_MIN || r.height < CORNER_MIN || r.width > CORNER_MAX || r.height > CORNER_MAX) continue;
+            if (r.right < vw - CORNER_ZONE || r.bottom < vh - CORNER_ZONE) continue;
+            var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+            if (!cs || cs.visibility === 'hidden' || cs.display === 'none') continue;
+            if (cs.position !== 'fixed' && cs.position !== 'absolute' && cs.position !== 'sticky') continue;
+            out.push({ el: el, rect: r, cs: cs });
+        }
+        return out;
+    }
+
+    function rectsOverlap(a, b) {
+        return !(a.bottom <= b.top - 6 || a.top >= b.bottom + 6 || a.right <= b.left + 6 || a.left >= b.right - 6);
+    }
+
+    function liftCornerButtons(pillRect) {
+        if (window.studyHubCpNoLift === true) return;
+        var cands = cornerCandidates();
+        for (var i = 0; i < cands.length; i++) {
+            var c = cands[i];
+            var r = c.el.getBoundingClientRect();        // fresh measure
+            if (!rectsOverlap(r, pillRect)) continue;
+            var shift = r.bottom - (pillRect.top - 8);  // > 0 → push up by this much
+            if (shift <= 0) continue;
+            var cs = c.cs;
+            if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
+            if (cs.bottom !== 'auto' && !isNaN(parseFloat(cs.bottom))) {
+                c.el.style.bottom = (parseFloat(cs.bottom) + shift) + 'px';
+            } else if (cs.top !== 'auto' && !isNaN(parseFloat(cs.top))) {
+                c.el.style.top = (parseFloat(cs.top) - shift) + 'px';
+            }
+        }
+    }
+
+    function applyPillPlacement() {
+        var pill = document.getElementById('cpHintPill');
+        if (!pill || !pill.getBoundingClientRect) return;
+        var manual = pillManualOffset();
+        if (manual !== null) { pill.style.bottom = manual + 'px'; return; }
+        var pr = pill.getBoundingClientRect();
+        liftCornerButtons(pr);                          // 1st choice: move YOUR buttons up
+        var cands = cornerCandidates();
+        var still = false, minTop = Infinity;
+        for (var i = 0; i < cands.length; i++) {
+            var r = cands[i].el.getBoundingClientRect();
+            if (rectsOverlap(r, pr)) {
+                still = true;
+                if (r.top < minTop) minTop = r.top;
+            }
+        }
+        if (still) {                                    // fallback: lift the pill instead
+            var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+            pill.style.bottom = Math.min(240, Math.max(18, vh - minTop + 10)) + 'px';
+        }
+    }
+
+    function schedulePillPlacement() {
+        [600, 1600, 3000].forEach(function (d) { setTimeout(applyPillPlacement, d); });
+        if (pillPlacementWired) return;
+        pillPlacementWired = true;
+        var t = null;
+        window.addEventListener('resize', function () {
+            if (t) clearTimeout(t);
+            t = setTimeout(applyPillPlacement, 150);
+        });
+    }
+
     function injectHintPill() {
         if (!document.body) return;
-        if (document.getElementById('cpHintPill')) return;          // snippet already placed it
+        if (document.getElementById('cpHintPill')) {    // snippet-placed pill — still manage placement
+            applyPillPlacement();
+            schedulePillPlacement();
+            return;
+        }
         if (window.studyHubCpHint === false) return;
         var sc = document.querySelector('script[data-cp-hint]');
         if (sc && (sc.getAttribute('data-cp-hint') || '').toLowerCase() === 'off') return;
@@ -6296,6 +6406,8 @@ function openFile(fileId, mode) {
         b.innerHTML = '<span>Press</span><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span>for details</span>';
         b.addEventListener('click', function () { openCommandPalette(); });
         document.body.appendChild(b);
+        applyPillPlacement();
+        schedulePillPlacement();
     }
 
     // ---------- Timer (survives page navigation via localStorage) ----------
