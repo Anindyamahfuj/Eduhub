@@ -5455,233 +5455,6 @@ function openFile(fileId, mode) {
     }
 }
 
-// ================================================================
-// COMMAND PALETTE v4 — improved & expanded (builds on v3)
-// Ctrl+K to open · Esc to close · ↑↓ navigate · Enter run · Tab autocomplete
-//
-// WHAT'S NEW IN v4 (nothing from v3 was removed):
-//   • Ctrl+K now works automatically — no initCommandPalette() call needed
-//   • "Press Ctrl + K for details" hint pill (bottom-right, click = open)
-//   • Study Tools group: Timer (5/10/25/45/60 min + custom), Stopwatch,
-//     Translator (auto-detect + 17 languages), Quick Tasks (saved list),
-//     Study Vault, Mark Analyzer
-//   • Instant calculator inside the palette: type =25*4+10 → Enter copies
-//   • Search the Web, Copy Page Link, Palette Help & Shortcuts
-//   • Timers survive page navigation (state kept in localStorage)
-//   • DISSOLVED (v4.1): the palette no longer runs its own timers.
-//     "Start Timer" (5/10/25/45/60 + custom) now drives the DASHBOARD
-//     TASK TIMER — it sets your minutes and presses Start for you.
-//     The "Stopwatch" now IS the Deep Work timer (counts up there).
-//     From any other page the palette opens the Dashboard and starts
-//     the right timer automatically. Two timers total — the page
-//     widgets — and the palette is their universal remote.
-//   • No-op-proof v2: unavailable actions now SAY SO via a toast instead
-//     of silently doing nothing
-//   • No-overlap guarantee: floating corner buttons (Study Vault, Mark
-//     Analyzer, back-to-top FABs…) are nudged a bit upward so they never
-//     sit under the "Press Ctrl + K" pill — and if anything still
-//     collides, the pill itself lifts above the stack automatically
-//
-// WIRING (index.html):
-//   <script src="command-palette.js"></script>   ← same as before
-//   The hint pill is injected automatically on every page.
-//   To disable the pill on a page:
-//     <script src="command-palette.js" data-cp-hint="off"></script>
-//   or set window.studyHubCpHint = false before this file loads.
-//
-//   Optional pill control (set any time, e.g. in your own script):
-//     window.studyHubCpPillOffset = 120;   // pin the pill's bottom offset (px)
-//     window.studyHubCpNoLift = true;      // never move YOUR buttons — pill dodges instead
-// ================================================================
-(function () {
-    'use strict';
-
-    // ---------- Helpers (bulletproof) ----------
-    function clickIfPresent(id) {
-        var el = document.getElementById(id);
-        if (el) {
-            el.click();
-            return true;
-        }
-        return false;
-    }
-
-    function clickFirstPresent(ids) {
-        for (var i = 0; i < ids.length; i++) {
-            if (clickIfPresent(ids[i])) return true;
-        }
-        return false;
-    }
-
-    function goThenFocus(url, inputId, delay) {
-        // If we're already on the target page, just focus — no reload
-        var current = window.location.pathname.split('/').pop() || 'index.html';
-        var target = url;
-        if (current === target) {
-            var inp = document.getElementById(inputId);
-            if (inp) {
-                inp.focus();
-                if (inp.select) inp.select();
-                inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
-            return;
-        }
-        // Different page: stash the focus request, navigate, let boot() pick it up
-        try {
-            sessionStorage.setItem('studyHubFocusAfterNav', inputId);
-        } catch (e) {}
-        location.href = url;
-    }
-
-    function scrollToSelector(sel) {
-        var el = document.querySelector(sel);
-        if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            // Flash it so the user sees what was highlighted
-            el.style.transition = 'box-shadow 0.3s ease';
-            el.style.boxShadow = '0 0 0 3px rgba(94,234,212,0.55), 0 0 40px rgba(94,234,212,0.35)';
-            setTimeout(function () {
-                el.style.boxShadow = '';
-            }, 1500);
-            return true;
-        }
-        return false;
-    }
-
-    function openBlockerSettingsSafe() {
-        if (window.studyHubBlocker && typeof window.studyHubBlocker.settings === 'function') {
-            window.studyHubBlocker.settings();
-        } else {
-            // Fallback: dispatch Shift+Click behavior on the blocker button if it exists
-            var btn = document.getElementById('blockerToggle');
-            if (btn) {
-                // Simulate the shift-click path
-                var ev = new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true });
-                btn.dispatchEvent(ev);
-            } else {
-                cpToast('Blocker is not available on this page');
-            }
-        }
-    }
-
-    function openTrashSafe() {
-        if (typeof window.openTrashModal === 'function') {
-            window.openTrashModal();
-            return;
-        }
-        // Fallback: click the trash button
-        var btn = document.getElementById('trashBtn');
-        if (btn) btn.click();
-        else cpToast('Trash is not available on this page');
-    }
-
-    function openCalendarSafe() {
-        var btn = document.getElementById('calendarExpandBtn');
-        if (btn) {
-            btn.click();
-            return;
-        }
-        // Fallback: some pages render the modal directly
-        var modal = document.getElementById('calendarModal');
-        if (modal) {
-            modal.style.display = 'flex';
-            // Trigger a re-render if the calendar init exists
-            if (typeof window.initCalendar === 'function') {
-                try { window.initCalendar(); } catch (e) {}
-            }
-        } else {
-            cpToast('Calendar is not available on this page');
-        }
-    }
-
-    // ---------- Toast (self-contained, no dependencies) ----------
-    function cpToast(msg) {
-        if (typeof window.showToast === 'function') { window.showToast(msg); return; }
-        if (!document.body) return;
-        var wrap = document.getElementById('cpToastWrap');
-        if (!wrap) {
-            wrap = document.createElement('div');
-            wrap.id = 'cpToastWrap';
-            wrap.className = 'cpw-toastwrap';
-            document.body.appendChild(wrap);
-        }
-        var t = document.createElement('div');
-        t.className = 'cpw-toast';
-        t.textContent = msg;
-        wrap.appendChild(t);
-        while (wrap.children.length > 3) wrap.removeChild(wrap.firstChild);
-        setTimeout(function () {
-            t.style.opacity = '0';
-            t.style.transform = 'translateY(-6px)';
-            setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 220);
-        }, 2600);
-    }
-
-    // ---------- Clipboard (with legacy fallback) ----------
-    function legacyCopy(text) {
-        try {
-            var ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-        } catch (e) {}
-    }
-
-    function copyText(text, okMsg) {
-        var done = function () { cpToast(okMsg || ('Copied: ' + text)); };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done, function () { legacyCopy(text); done(); });
-        } else {
-            legacyCopy(text);
-            done();
-        }
-    }
-
-    // ---------- Sound (timer done chime) ----------
-    var cpAudioCtx = null;
-    function ensureAudio() {
-        try {
-            var AC = window.AudioContext || window.webkitAudioContext;
-            if (AC && !cpAudioCtx) cpAudioCtx = new AC();
-        } catch (e) {}
-    }
-    function beep(times) {
-        try {
-            var AC = window.AudioContext || window.webkitAudioContext;
-            if (!AC) return;
-            if (!cpAudioCtx) cpAudioCtx = new AC();
-            if (cpAudioCtx.state === 'suspended') cpAudioCtx.resume();
-            var n = Math.max(1, times || 1);
-            for (var i = 0; i < n; i++) {
-                (function (idx) {
-                    var o = cpAudioCtx.createOscillator();
-                    var g = cpAudioCtx.createGain();
-                    o.type = 'sine';
-                    o.frequency.value = 880;
-                    o.connect(g);
-                    g.connect(cpAudioCtx.destination);
-                    var t0 = cpAudioCtx.currentTime + idx * 0.35;
-                    g.gain.setValueAtTime(0.0001, t0);
-                    g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.03);
-                    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
-                    o.start(t0);
-                    o.stop(t0 + 0.3);
-                })(i);
-            }
-        } catch (e) {}
-    }
-
-    // ---------- Tool targets (edit these to wire your own widgets) ----------
-    // Each tool tries, in order: scroll to selector → click a button id →
-    // scroll to any selector → navigate to the page.
-    var TOOL_TARGETS = {
-        calc:  { name: 'Calculator',    ids: ['calculatorBtn', 'calcBtn', 'openCalculator'],     selectors: ['.calculator-widget', '.calculator-card', '#calculatorWidget'],        page: 'calculator.html' },
-        vault: { name: 'Study Vault',   ids: ['studyVaultBtn', 'vaultBtn', 'vaultToggle'],       selectors: ['.study-vault', '.vault-widget', '#studyVault'],                       page: 'files.html' },
-        marks: { name: 'Mark Analyzer', ids: ['marksAnalyzerBtn', 'marksBtn', 'analyzerBtn'],    selectors: ['.marks-analyzer', '.marks-widget', '#marksAnalyzer', '.grade-analyzer'], page: 'index.html' }
     };
 
     function openToolTarget(key) {
@@ -5742,16 +5515,11 @@ function openFile(fileId, mode) {
         { id: 'make.notice', group: 'make', icon: '<i class="ph ph-push-pin" aria-hidden="true"></i>', label: 'New Notice', hint: 'pin · announce',  keywords: ['new','add','notice','pin'],   action: function () { goThenFocus('notice.html', 'noticeInput'); } },
 
         // ---- Study tools (v4) ----
-        { id: 'study.timer5',      group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 5 min',     hint: 'sets 5 min & starts it',  keywords: ['timer','countdown','5','minutes','break'],           action: function () { startTaskTimer(5); } },
-        { id: 'study.timer10',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 10 min',    hint: 'sets 10 min & starts it', keywords: ['timer','countdown','10','minutes','sprint'],         action: function () { startTaskTimer(10); } },
-        { id: 'study.timer25',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 25 min',    hint: 'pomodoro focus block',    keywords: ['timer','pomodoro','focus','25','minutes'],          action: function () { startTaskTimer(25); } },
-        { id: 'study.timer45',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 45 min',    hint: 'long focus block',        keywords: ['timer','countdown','45','minutes','session'],        action: function () { startTaskTimer(45); } },
-        { id: 'study.timer60',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 60 min',    hint: '1 hour focus block',      keywords: ['timer','countdown','60','hour','deep'],             action: function () { startTaskTimer(60); } },
-        { id: 'study.timerCustom', group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · Custom…',   hint: 'pick 1–120 min',          keywords: ['timer','custom','minutes','countdown'],                 action: function () { openTimerModal(); } },
-        { id: 'study.stopwatch',   group: 'study', icon: '<i class="ph ph-stopwatch" aria-hidden="true"></i>',   label: 'Stopwatch (Deep Work)',  hint: 'counts up in Deep Work timer', keywords: ['stopwatch','count','up','track','time'],             action: function () { toggleStopwatch(); } },
-        { id: 'study.translate',   group: 'study', icon: '<i class="ph ph-translate" aria-hidden="true"></i>',   label: 'Translate Text…',        hint: 'runs the page text translator', keywords: ['translate','translator','language','bangla','english'], action: function (q) { openTextTranslator(q); } },
-        { id: 'study.tasks',       group: 'study', icon: '<i class="ph ph-list-checks" aria-hidden="true"></i>', label: 'Open Priority Matrix',   hint: 'dashboard · eisenhower',   keywords: ['task','tasks','todo','list','checklist','priority','matrix'], action: function () { openPriorityMatrix(); } },
-        { id: 'study.addTask',     group: 'study', icon: '<i class="ph ph-plus-circle" aria-hidden="true"></i>', label: 'Add Priority Task',      hint: 'type text first, then run', keywords: ['task','add','new','todo','priority'],                  action: function (q) { openPriorityMatrix(String(q || '')); } },
+        // (v4.3 dissolve: the old Task Timer ×6, Stopwatch, Translate and
+        //  Priority Matrix ×2 commands were REMOVED — those features live
+        //  only as the real widgets on index.html. Vault & Mark Analyzer
+        //  below remain, and the do.* commands above still press the
+        //  Dashboard timer buttons.)
         { id: 'study.vault',       group: 'study', icon: '<i class="ph ph-vault" aria-hidden="true"></i>',       label: 'Open Study Vault',       hint: 'materials · storage',      keywords: ['vault','storage','materials','files','resources'],      action: function () { openToolTarget('vault'); } },
         { id: 'study.marks',       group: 'study', icon: '<i class="ph ph-chart-bar" aria-hidden="true"></i>',   label: 'Mark Analyzer',          hint: 'grades · results',         keywords: ['mark','marks','grade','grades','gpa','analyzer','result','score'], action: function () { openToolTarget('marks'); } },
 
@@ -6080,7 +5848,7 @@ function openFile(fileId, mode) {
                     '<div class="cp-empty-icon">🔍</div>' +
                     '<div class="cp-empty-title">No commands match</div>' +
                     '<div class="cp-empty-hint">Try a different word, or press <kbd>Esc</kbd> to close.</div>' +
-                    '<div class="cp-empty-hint">Tip: type <b>=25*4+10</b> to calculate, or try "timer", "translate", "tasks".</div>' +
+                    '<div class="cp-empty-hint">Tip: type <b>=25*4+10</b> to calculate, or try "pomo", "notes", "vault".</div>' +
                 '</div>';
             if (cpPreviewEl) cpPreviewEl.innerHTML = '';
             return;
@@ -6202,18 +5970,9 @@ function openFile(fileId, mode) {
             '.cpw-pill:hover{border-color:#5eead4;color:#5eead4;transform:translateY(-1px)}',
             '.cpw-pill kbd,.cpw-card kbd,.cpw-help-keys kbd{background:#1e293b;border:1px solid #334155;border-bottom-width:2px;',
             'border-radius:6px;padding:2px 6px;font:700 11px/1 ui-monospace,Consolas,monospace;color:#e2e8f0}',
-            '.cpw-stack{position:fixed;top:14px;right:14px;z-index:9100;display:flex;flex-direction:column;gap:8px;align-items:flex-end}',
-            '.cpw-timer{display:inline-flex;align-items:center;gap:8px;background:rgba(9,14,24,.9);border:1px solid rgba(148,163,184,.4);',
-            'border-radius:12px;padding:8px 10px;color:#dbe4ee;font:600 13px/1 var(--font,system-ui,sans-serif);',
-            'backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.35)}',
-            '.cpw-timer .cpw-ic{font-size:14px}',
-            '.cpw-timer .cpw-time{font:700 15px/1 ui-monospace,Consolas,monospace;color:#5eead4;min-width:52px;text-align:center}',
-            '.cpw-timer.cpw-done{border-color:#f87171}',
-            '.cpw-timer.cpw-done .cpw-time{color:#f87171;animation:cpwFlash 1s step-end infinite}',
             '.cpw-btn{background:transparent;border:1px solid rgba(148,163,184,.4);color:#cbd5e1;border-radius:7px;',
             'min-width:24px;height:24px;padding:0 4px;cursor:pointer;font:600 12px/1 system-ui,sans-serif}',
             '.cpw-btn:hover{border-color:#5eead4;color:#5eead4}',
-            '@keyframes cpwFlash{50%{opacity:.25}}',
             '.cpw-overlay{position:fixed;inset:0;z-index:9500;background:rgba(2,6,16,.62);display:flex;align-items:center;',
             'justify-content:center;backdrop-filter:blur(3px);animation:cpwIn .16s ease}',
             '.cpw-card{width:min(560px,92vw);max-height:82vh;overflow:auto;background:#0e1524;border:1px solid #2a3648;',
@@ -6227,29 +5986,6 @@ function openFile(fileId, mode) {
             'font:500 14px/1.4 var(--font,system-ui,sans-serif);outline:none;box-sizing:border-box}',
             '.cpw-card input:focus,.cpw-card textarea:focus,.cpw-card select:focus{border-color:#5eead4}',
             '.cpw-card textarea{resize:vertical;min-height:70px}',
-            '.cpw-langs{display:flex;gap:8px;align-items:center;margin-bottom:10px}',
-            '.cpw-langs select{flex:1}',
-            '.cpw-actions{display:flex;gap:8px;margin-top:12px;align-items:center}',
-            '.cpw-primary{flex:1;background:#14b8a6;border:1px solid #14b8a6;color:#04201c;border-radius:9px;padding:9px 14px;',
-            'font:700 13.5px/1 var(--font,system-ui,sans-serif);cursor:pointer}',
-            '.cpw-primary:hover{filter:brightness(1.08)}',
-            '.cpw-primary:disabled{opacity:.55;cursor:default}',
-            '.cpw-ghost{background:transparent;border:1px solid #2a3648;color:#cbd5e1;border-radius:9px;padding:9px 14px;',
-            'font:600 13.5px/1 var(--font,system-ui,sans-serif);cursor:pointer}',
-            '.cpw-ghost:hover{border-color:#5eead4;color:#5eead4}',
-            '.cpw-ghost:disabled{opacity:.45;cursor:default}',
-            '.cpw-result{margin-top:12px;background:#131c2e;border:1px dashed #2a3648;border-radius:9px;padding:11px 12px;',
-            'color:#a7f3d0;min-height:44px;white-space:pre-wrap;word-break:break-word}',
-            '.cpw-task{display:flex;align-items:center;gap:9px;padding:7px 4px;border-bottom:1px solid #1c2637}',
-            '.cpw-task:last-child{border-bottom:0}',
-            '.cpw-check{flex:0 0 20px;width:20px;height:20px;border-radius:6px;border:1px solid #3b4a60;',
-            'background:transparent;color:#5eead4;cursor:pointer;font:700 12px/1 system-ui}',
-            '.cpw-task.done .cpw-task-text{color:#64748b;text-decoration:line-through}',
-            '.cpw-task-text{flex:1;color:#dbe4ee;font:500 13.5px/1.4 var(--font,system-ui,sans-serif);word-break:break-word}',
-            '.cpw-del{background:transparent;border:0;color:#64748b;cursor:pointer;font:600 13px/1 system-ui;padding:2px 4px}',
-            '.cpw-del:hover{color:#f87171}',
-            '.cpw-taskadd{display:flex;gap:8px;margin:10px 0 6px}',
-            '.cpw-count{font:600 11.5px/1 var(--font,system-ui,sans-serif);color:#8ea0b5}',
             '.cpw-help-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #1c2637;',
             'font:500 13.5px/1.5 var(--font,system-ui,sans-serif)}',
             '.cpw-help-row:last-child{border-bottom:0}',
@@ -6262,7 +5998,7 @@ function openFile(fileId, mode) {
             'transition:opacity .2s,transform .2s;animation:cpwIn .16s ease}',
             '@keyframes cpwIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}',
             '@media(max-width:520px){.cpw-pill{right:10px;bottom:10px;padding:7px 11px;font-size:11.5px}',
-            '.cpw-stack{top:10px;right:10px}.cpw-card{padding:14px}}'
+            '.cpw-card{padding:14px}}'
         ].join('\n');
         document.head.appendChild(st);
     }
@@ -6418,429 +6154,14 @@ function openFile(fileId, mode) {
     }
 
     // ==================================================================
-    // DISSOLVED TIMER SYSTEM (v4.1)
-    // The palette no longer runs its own countdown or stopwatch.
-    //   • "Start Timer" (5/10/25/45/60 + custom) → the DASHBOARD TASK
-    //     TIMER (Pomodoro widget): the palette sets your minutes, then
-    //     presses Start for you (stop → reset → start).
-    //   • "Stopwatch" → the DEEP WORK timer: it counts up there.
-    //   • From any other page the palette opens index.html first and a
-    //     deferred action below starts the right timer automatically.
-    // Result: exactly two timers in the whole app — the page widgets —
-    // and the palette is their universal remote.
+    // (v4.3) FULL DISSOLVE — the palette-side machinery for the Task
+    // Timer, Deep Work timer / stopwatch, text translator and Priority
+    // Matrix is GONE: timer bridge, cross-page pending actions, widget
+    // drivers, the custom-minutes modal and the Quick-Tasks migration
+    // no longer exist here. Those features live only as the real
+    // widgets on index.html; the do.* commands above simply press the
+    // Dashboard's own buttons.
     // ==================================================================
-    var PENDING_ACTION_KEY = 'studyHubTimerAction';
-    var DASH_PAGE = 'index.html';
-
-    // Optional override for custom builds: a timer registered through the
-    // bridge still wins over the Task Timer widget.
-    //   window.studyHubTimerBridge.register({ name:'Task timer', start: fn });
-    var pageTimerHandler = null;
-    window.studyHubTimerBridge = {
-        register: function (h) {
-            if (!h || typeof h.start !== 'function') return;
-            pageTimerHandler = {
-                name: h.name || 'Page timer',
-                start: h.start,
-                stop: (typeof h.stop === 'function') ? h.stop : null,
-                pause: (typeof h.pause === 'function') ? h.pause : null,
-                resume: (typeof h.resume === 'function') ? h.resume : null
-            };
-        },
-        unregister: function () { pageTimerHandler = null; }
-    };
-
-    function hasTaskTimer() {
-        return !!(document.getElementById('pomoStart') &&
-                  document.getElementById('pomoDuration') &&
-                  document.getElementById('pomoDisplay'));
-    }
-
-    function hasDeepWork() {
-        return !!(document.getElementById('dwStart') &&
-                  document.getElementById('deepworkDisplay'));
-    }
-
-    function queuePendingAction(data) {
-        try {
-            sessionStorage.setItem(PENDING_ACTION_KEY, JSON.stringify(data));
-        } catch (e) {}
-    }
-
-    function currentPage() {
-        return window.location.pathname.split('/').pop() || DASH_PAGE;
-    }
-
-    // Press Start on the Task Timer with a given duration (widget is wired).
-    // Uses only your own code paths: #pomoDuration value + your resetTimer()
-    // (which reads the duration input) + your start button.
-    function driveTaskTimer(minutes) {
-        var dur = document.getElementById('pomoDuration');
-        var stopB = document.getElementById('pomoStop');
-        var resetB = document.getElementById('pomoReset');
-        var startB = document.getElementById('pomoStart');
-        if (!dur || !resetB || !startB) return false;
-        var mins = Math.max(1, Math.min(120, Math.round(minutes)));
-        dur.value = String(mins);
-        if (stopB) stopB.click();      // ensure it is not running first
-        resetB.click();                // loads the new duration into the display
-        startB.click();                // starts countdown + pomodoro logging
-        return true;
-    }
-
-    // Press Start on the Deep Work timer (widget is wired). Safe when it is
-    // already running — your dwStart handler ignores a second start.
-    function driveDeepWork() {
-        var startB = document.getElementById('dwStart');
-        if (!startB) return false;
-        startB.click();
-        return true;
-    }
-
-    function startTaskTimer(minutes) {
-        minutes = parseFloat(minutes);
-        if (!(minutes > 0)) { cpToast('Enter a valid number of minutes'); return; }
-        if (minutes > 120) { minutes = 120; cpToast('Task Timer caps at 120 min'); }
-        if (pageTimerHandler) {
-            try {
-                pageTimerHandler.start(minutes);
-                cpToast('▶ ' + pageTimerHandler.name + ' started · ' + Math.round(minutes) + ' min');
-                return;
-            } catch (e) { /* fall through to the real widget */ }
-        }
-        if (hasTaskTimer()) {
-            driveTaskTimer(minutes);
-            cpToast('▶ Task Timer started · ' + Math.round(minutes) + ' min');
-            return;
-        }
-        // Not on the Dashboard (or widget missing): go there, then the
-        // deferred action in boot() presses Start once the widget is wired.
-        queuePendingAction({ kind: 'task', minutes: Math.round(minutes) });
-        if (currentPage() === DASH_PAGE) { cpToast('Task Timer widget not found on this page'); return; }
-        cpToast('Opening the Dashboard — Task Timer will start (' + Math.round(minutes) + ' min)');
-        location.href = DASH_PAGE;
-    }
-
-    function startDeepWork() {
-        if (hasDeepWork()) {
-            var disp = document.getElementById('deepworkDisplay');
-            var wasIdle = disp && disp.textContent === '00:00:00';
-            driveDeepWork();
-            cpToast(wasIdle ? '▶ Deep Work timer started — stopwatch mode (counts up)'
-                            : 'Deep Work timer is already counting');
-            return;
-        }
-        queuePendingAction({ kind: 'deep' });
-        if (currentPage() === DASH_PAGE) { cpToast('Deep Work widget not found on this page'); return; }
-        cpToast('Opening the Dashboard — Deep Work timer will start');
-        location.href = DASH_PAGE;
-    }
-
-    // The "Stopwatch" command IS the Deep Work timer now (it counts up there).
-    function toggleStopwatch() { startDeepWork(); }
-
-    // Stop the Task Timer (and cancel any queued auto-start).
-    function stopTaskTimer() {
-        try { sessionStorage.removeItem(PENDING_ACTION_KEY); } catch (e) {}
-        if (clickIfPresent('pomoStop')) { cpToast('Task Timer stopped'); return; }
-        cpToast('Task Timer is not on this page');
-    }
-
-    // Called from boot(): finishes a request made on another page — start a
-    // timer, add a priority task, or open the text translator. Retries until
-    // the widget is wired (verified by a visible effect), then confirms.
-    function runPendingAction() {
-        var raw = null;
-        try { raw = sessionStorage.getItem(PENDING_ACTION_KEY); } catch (e) {}
-        if (!raw) return;
-        var act = null;
-        try { act = JSON.parse(raw); } catch (e1) {}
-        try { sessionStorage.removeItem(PENDING_ACTION_KEY); } catch (e2) {}
-        if (!act || !act.kind) return;
-
-        var tries = 0;
-        function retry() {
-            if (tries >= 25) {
-                cpToast(act.kind === 'translate'
-                    ? 'Text translator widget not found — open it on the Dashboard'
-                    : 'Could not auto-run it — use the Dashboard widget');
-                return;
-            }
-            setTimeout(attempt, 350);
-        }
-        function attempt() {
-            tries++;
-            if (act.kind === 'task' || act.kind === 'deep') {
-                var disp = document.getElementById(act.kind === 'task' ? 'pomoDisplay' : 'deepworkDisplay');
-                if (!disp) { retry(); return; }
-                var before = disp.textContent;
-                var ok = (act.kind === 'task') ? driveTaskTimer(act.minutes || 25) : driveDeepWork();
-                if (!ok) { retry(); return; }
-                setTimeout(function () {
-                    if (disp.textContent !== before) {        // display is ticking → really started
-                        ensureAudio();
-                        beep(1);
-                        cpToast(act.kind === 'task'
-                            ? '▶ Task Timer started · ' + (act.minutes || 25) + ' min'
-                            : '▶ Deep Work timer started — stopwatch mode');
-                    } else {
-                        retry();
-                    }
-                }, 1100);
-            } else if (act.kind === 'priority') {
-                if (act.text && String(act.text).trim()) {
-                    // your own add handler clears the input when it runs —
-                    // that is the wiring check; retry until it succeeds
-                    if (drivePriorityMatrix(act.text, true) === false) { retry(); return; }
-                    ensureAudio();
-                    beep(1);
-                    cpToast('▶ Added to Priority Matrix from the palette');
-                } else {
-                    if (drivePriorityMatrix('', false) === false) { retry(); return; }
-                }
-            } else if (act.kind === 'translate') {
-                if (!driveTextTranslator(act.text || '', 0)) { retry(); return; }
-            }
-        }
-        setTimeout(attempt, 450);
-    }
-
-    function openTimerModal() {
-        if (document.getElementById('cpwTimerModal')) return;
-        var ov = openOverlay('cpwTimerModal',
-            '<div class="cpw-card cpw-card-sm" role="dialog" aria-label="Task Timer duration">' +
-                '<div class="cpw-card-title"><span>⏰ Task Timer — custom duration</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
-                '<div class="cpw-result" style="margin-bottom:10px">Runs on the Dashboard Task Timer — the palette sets the minutes and presses Start for you (1–120 min).</div>' +
-                '<label style="display:block;font:600 11px/1 var(--font,system-ui,sans-serif);text-transform:uppercase;letter-spacing:.08em;color:#8ea0b5;margin:0 0 6px">Minutes</label>' +
-                '<input type="number" id="cpwTimerMin" min="1" max="120" step="1" value="25">' +
-                '<div class="cpw-actions">' +
-                    '<button type="button" class="cpw-primary" id="cpwTimerGo">Start Task Timer</button>' +
-                    '<button type="button" class="cpw-ghost" data-cpw-close>Cancel</button>' +
-                '</div>' +
-            '</div>');
-        var inp = ov.querySelector('#cpwTimerMin');
-        var go = ov.querySelector('#cpwTimerGo');
-        go.addEventListener('click', function () {
-            var v = parseFloat(inp.value);
-            closeOverlay(ov);
-            startTaskTimer(v);
-        });
-        inp.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') { e.preventDefault(); go.click(); }
-        });
-        setTimeout(function () { inp.focus(); inp.select(); }, 60);
-    }
-
-    // ==================================================================
-    // DISSOLVED: "Translate Text" + "Quick Tasks" (v4.2)
-    // The palette no longer runs its own translator modal or its own
-    // saved task list. It now drives the REAL Dashboard widgets:
-    //   • Translate Text → the text translator widget on index.html
-    //     (injected by eduhub-texttranslate.js). Its markup is never
-    //     assumed — the widget is DETECTED at runtime by looking for an
-    //     input/textarea inside any element whose id/class mentions
-    //     "translat".
-    //   • Quick Tasks → the Priority Matrix (Eisenhower) on index.html:
-    //     tasks are typed into #priorityInput and added through your own
-    //     #addPriorityBtn handler (same storage, same history entries).
-    //     Old saved Quick Tasks (studyHubQuickTasks) are migrated into
-    //     the matrix automatically on the next Dashboard visit.
-    // ==================================================================
-
-    // ---------- Translate Text → the page's text translator ----------
-    function findTextTranslator() {
-        var all = document.querySelectorAll('input, textarea, button, div, section, aside, form, article, fieldset');
-        var scored = [];
-        for (var i = 0; i < all.length; i++) {
-            var el = all[i];
-            var cls = (el.className && typeof el.className === 'string') ? el.className : '';
-            var sig = ((el.id || '') + ' ' + cls).toLowerCase();
-            if (sig.indexOf('translat') === -1) continue;
-            var isText = sig.indexOf('texttranslat') !== -1 || sig.indexOf('text-translat') !== -1;
-            scored.push({ el: el, score: isText ? 0 : 1 });
-        }
-        if (!scored.length) return null;
-        scored.sort(function (a, b) { return a.score - b.score; });
-
-        var input = null, container = null, toggle = null, j, k;
-        for (j = 0; j < scored.length && !input; j++) {
-            var el2 = scored[j].el;
-            var tag = (el2.tagName || '').toLowerCase();
-            if (tag === 'input' || tag === 'textarea') {
-                var ty = (el2.getAttribute && el2.getAttribute('type') || '').toLowerCase();
-                if (tag === 'textarea' || ty === '' || ty === 'text' || ty === 'search') {
-                    input = el2;
-                    container = el2.parentElement;
-                }
-            } else if (el2.querySelector) {
-                var inner = el2.querySelector('textarea, input[type="text"], input[type="search"], input:not([type])');
-                if (inner) { input = inner; container = el2; }
-            }
-        }
-        if (!input) {
-            // No input anywhere — the widget may be folded; remember a toggle button.
-            for (k = 0; k < scored.length && !toggle; k++) {
-                if ((scored[k].el.tagName || '').toLowerCase() === 'button') toggle = scored[k].el;
-            }
-            return { input: null, toggle: toggle };
-        }
-
-        // Find the widget's trigger button: search near the input first,
-        // then the whole page. Never clicked blindly — must look relevant.
-        var trigger = null;
-        var scopes = [];
-        if (container) scopes.push(container);
-        if (container && container.parentElement) scopes.push(container.parentElement);
-        scopes.push(document);
-        for (var s = 0; s < scopes.length && !trigger; s++) {
-            var btns = scopes[s].querySelectorAll('button');
-            for (var m = 0; m < btns.length; m++) {
-                var bcls = (btns[m].className && typeof btns[m].className === 'string') ? btns[m].className : '';
-                var lbl = ((btns[m].textContent || '') + ' ' + (btns[m].id || '') + ' ' + bcls).toLowerCase();
-                if (/translat|convert|submit/.test(lbl) || /^\s*(go|send)\s*$/i.test(btns[m].textContent || '')) {
-                    trigger = btns[m];
-                    break;
-                }
-            }
-        }
-        return { input: input, container: container, trigger: trigger, toggle: null };
-    }
-
-    // Types into the detected widget and presses its button. Returns true
-    // when the widget was found and handled (or honestly reported missing).
-    function driveTextTranslator(q, tries) {
-        tries = tries || 0;
-        if (tries > 8) { cpToast('Text translator widget not found on this page'); return true; }
-        var w = findTextTranslator();
-        if (w && w.input) {
-            var target = w.container || w.input;
-            if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            if (q) {
-                try { w.input.value = q; } catch (e0) {}
-                try { w.input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e1) {}
-                if (w.trigger) {
-                    w.trigger.click();
-                    cpToast('▶ Sent to the text translator');
-                } else {
-                    try { w.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); } catch (e2) {}
-                    cpToast('▶ Text placed in the translator — press its Translate button if it did not run');
-                }
-            } else {
-                cpToast('Text translator opened — type or paste below');
-            }
-            setTimeout(function () {
-                try { w.input.focus(); if (w.input.select) w.input.select(); } catch (e3) {}
-            }, 180);
-            return true;
-        }
-        if (w && w.toggle) {            // folded widget — unfold it, then retry
-            try { w.toggle.click(); } catch (e4) {}
-            setTimeout(function () { driveTextTranslator(q, tries + 1); }, 450);
-            return true;
-        }
-        return false;                   // nothing that looks like a translator here
-    }
-
-    function openTextTranslator(query) {
-        var q = String(query || '').replace(/^\s*[>@#=]+\s*/, '').trim();
-        if (driveTextTranslator(q, 0)) return;
-        // Not on this page → the widget lives on the Dashboard.
-        queuePendingAction({ kind: 'translate', text: q });
-        if (currentPage() === DASH_PAGE) { cpToast('Text translator widget not found on this page'); return; }
-        cpToast('Opening the Dashboard — text translator will open' + (q ? ' with your text' : ''));
-        location.href = DASH_PAGE;
-    }
-
-    // ---------- Quick Tasks → the Priority Matrix (Eisenhower) ----------
-    function hasPriorityMatrix() {
-        return !!(document.getElementById('priorityInput') && document.getElementById('addPriorityBtn'));
-    }
-
-    // Adds through YOUR OWN widget: #priorityInput + #addPriorityBtn (same
-    // quadrant select, same storage writes, same history entry). Returns
-    // 'added' | 'focused' | false (false = widget present but not wired yet).
-    function drivePriorityMatrix(prefill, quiet) {
-        var inp = document.getElementById('priorityInput');
-        var btn = document.getElementById('addPriorityBtn');
-        var quad = document.getElementById('priorityQuadrant');
-        if (!inp || !btn) return false;
-        var sec = document.querySelector('.priority-matrix-section');
-        if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        var text = String(prefill || '').replace(/^\s*[>@#=]+\s*/, '').trim();
-        if (text) {
-            inp.value = text;
-            btn.click();
-            if (inp.value !== '') return false;   // click not handled → widget not wired yet
-            if (!quiet) {
-                var qLabel = 'task';
-                try {
-                    if (quad && quad.selectedOptions && quad.selectedOptions[0]) qLabel = quad.selectedOptions[0].text;
-                    else if (quad && quad.value) qLabel = quad.value;
-                } catch (e5) {}
-                cpToast('▶ Added to Priority Matrix · ' + String(qLabel).trim());
-            }
-            return 'added';
-        }
-        if (!quiet) cpToast('Priority Matrix is ready — type a task & press Add');
-        setTimeout(function () { try { inp.focus(); } catch (e6) {} }, 180);
-        return 'focused';
-    }
-
-    function openPriorityMatrix(prefill) {
-        if (hasPriorityMatrix()) {
-            drivePriorityMatrix(prefill, false);
-            return;
-        }
-        queuePendingAction({ kind: 'priority', text: String(prefill || '') });
-        if (currentPage() === DASH_PAGE) { cpToast('Priority Matrix widget not found on this page'); return; }
-        cpToast('Opening the Dashboard — Priority Matrix will open' + (String(prefill || '').trim() ? ' with your task' : ''));
-        location.href = DASH_PAGE;
-    }
-
-    // One-time migration: saved Quick Tasks (studyHubQuickTasks) are added
-    // into the Priority Matrix through the real widget, then the old key is
-    // retired. Runs on the Dashboard; retries briefly if the widget is not
-    // wired yet. Nothing is invented — the matrix's own add path is used.
-    var migrateTries = 0;
-    function migrateQuickTasks() {
-        var raw = null;
-        try { raw = localStorage.getItem('studyHubQuickTasks'); } catch (e) {}
-        if (!raw) return;
-        var tasks = null;
-        try { tasks = JSON.parse(raw); } catch (e1) {}
-        if (!tasks || !tasks.length) {
-            try { localStorage.removeItem('studyHubQuickTasks'); } catch (e2) {}
-            return;
-        }
-        var addable = tasks.filter(function (t) { return t && t.t && String(t.t).trim(); });
-        if (!addable.length) {
-            try { localStorage.removeItem('studyHubQuickTasks'); } catch (e3) {}
-            return;
-        }
-        if (!hasPriorityMatrix()) return;          // migrate on a later Dashboard visit
-        migrateTries++;
-        var notAdded = [];
-        var done = 0;
-        for (var i = 0; i < addable.length; i++) {
-            if (drivePriorityMatrix(addable[i].t, true) === 'added') done++;
-            else notAdded.push(addable[i]);
-        }
-        if (notAdded.length && migrateTries < 6) {  // widget not wired yet — retry shortly
-            setTimeout(migrateQuickTasks, 900);
-            return;
-        }
-        var keep = notAdded;   // blank/junk entries are dropped, not preserved
-        try {
-            if (keep.length) localStorage.setItem('studyHubQuickTasks', JSON.stringify(keep));
-            else localStorage.removeItem('studyHubQuickTasks');
-        } catch (e4) {}
-        if (done > 0) {
-            ensureAudio();
-            beep(1);
-            cpToast('Migrated ' + done + ' saved Quick Task' + (done === 1 ? '' : 's') +
-                    ' into the Priority Matrix — check the Urgent & Important box');
-        }
-    }
     // ---------- Help modal ----------
     function openHelpModal() {
         if (document.getElementById('cpwHelpModal')) return;
@@ -6857,11 +6178,9 @@ function openFile(fileId, mode) {
             ['Instant calculator', 'type <kbd>=</kbd> then math — e.g. =25*4+10']
         ];
         var tips = [
-            'Start Timer commands run the Dashboard Task Timer — the palette sets your minutes and presses Start. From any other page it opens the Dashboard and starts it there.',
-            'The Stopwatch IS the Deep Work timer now: it counts up on the Dashboard. Pause it there or run "Stop Deep Work" — stopping logs your minutes.',
+            'The timers, translator and Priority Matrix live on the Dashboard as real page widgets — the palette only presses their buttons ("Start Pomodoro", "Start Deep Work", …).',
             'The bottom-right pill also opens the palette — one click.',
             'Recently used commands float to the top automatically.',
-            'Translate and tasks run the Dashboard widgets now: the text translator and the Priority Matrix. Old saved Quick Tasks are migrated into the matrix automatically.',
             'Type part of a name — fuzzy search finds it ("pomo" → Start Pomodoro).'
         ];
         openOverlay('cpwHelpModal',
@@ -6875,14 +6194,11 @@ function openFile(fileId, mode) {
             '</div>');
     }
 
-    // ---------- Boot: styles + keys + pill + deferred timer + deferred focus ----------
+    // ---------- Boot: styles + keys + pill + deferred focus ----------
     function boot() {
         injectToolStyles();
         initCommandPalette();   // guarded inside — safe even if called twice
         injectHintPill();       // "Press Ctrl + K for details" (adopts a snippet-placed pill)
-        try { localStorage.removeItem('studyHubCpTimer'); } catch (e) {}   // old floating-pill state (dissolved)
-        runPendingAction();      // finish a request made on another page (timer / task / translate)
-        migrateQuickTasks();     // dissolve old saved Quick Tasks into the Priority Matrix
         try {
             var wantFocus = sessionStorage.getItem('studyHubFocusAfterNav');
             if (wantFocus) {
@@ -6904,13 +6220,6 @@ function openFile(fileId, mode) {
     window.openCommandPalette = openCommandPalette;
     window.closeCommandPalette = closeCommandPalette;
     window.studyHubPaletteTools = {
-        startTimer: startTaskTimer,
-        stopTimer: stopTaskTimer,
-        startDeepWork: startDeepWork,
-        openTranslator: openTextTranslator,      // dissolved → runs the page text translator
-        openQuickTasks: openPriorityMatrix,      // dissolved → runs the Priority Matrix
-        openTextTranslator: openTextTranslator,
-        openPriorityMatrix: openPriorityMatrix,
         openHelp: openHelpModal
     };
 
