@@ -5456,7 +5456,6 @@ function openFile(fileId, mode) {
 }
 
 // ================================================================
-// ================================================================
 // COMMAND PALETTE v4 — improved & expanded (builds on v3)
 // Ctrl+K to open · Esc to close · ↑↓ navigate · Enter run · Tab autocomplete
 //
