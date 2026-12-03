@@ -5455,6 +5455,199 @@ function openFile(fileId, mode) {
     }
 }
 
+// ================================================================
+// ================================================================
+// COMMAND PALETTE v4 — improved & expanded (builds on v3)
+// Ctrl+K to open · Esc to close · ↑↓ navigate · Enter run · Tab autocomplete
+//
+// WHAT'S NEW IN v4 (nothing from v3 was removed):
+//   • Ctrl+K now works automatically — no initCommandPalette() call needed
+//   • "Press Ctrl + K for details" hint pill (bottom-right, click = open)
+//   • Study Tools group: Study Vault, Mark Analyzer
+//   • Instant calculator inside the palette: type =25*4+10 → Enter copies
+//   • Search the Web, Copy Page Link, Palette Help & Shortcuts
+//   • Recently used commands float to the top
+//   • FULLY DISSOLVED (v4.3): the palette offers NO Task Timer, Stopwatch,
+//     Translate or Priority Matrix commands of its own, and none of their
+//     machinery (timer bridge, cross-page pending actions, Quick-Tasks
+//     migration, start chime) remains either. Those features live ONLY
+//     as the real widgets on index.html — Task Timer, Deep Work Timer,
+//     the text translator and the Priority Matrix. The palette keeps
+//     only the plain button-press remotes: Start/Stop/Reset Pomodoro
+//     and Start/Stop/Reset Deep Work.
+//   • No-op-proof v2: unavailable actions now SAY SO via a toast instead
+//     of silently doing nothing
+//   • No-overlap guarantee: floating corner buttons (Study Vault, Mark
+//     Analyzer, back-to-top FABs…) are nudged a bit upward so they never
+//     sit under the "Press Ctrl + K" pill — and if anything still
+//     collides, the pill itself lifts above the stack automatically
+//
+// WIRING (index.html):
+//   <script src="command-palette.js"></script>   ← same as before
+//   The hint pill is injected automatically on every page.
+//   To disable the pill on a page:
+//     <script src="command-palette.js" data-cp-hint="off"></script>
+//   or set window.studyHubCpHint = false before this file loads.
+//
+//   Optional pill control (set any time, e.g. in your own script):
+//     window.studyHubCpPillOffset = 120;   // pin the pill's bottom offset (px)
+//     window.studyHubCpNoLift = true;      // never move YOUR buttons — pill dodges instead
+// ================================================================
+(function () {
+    'use strict';
+
+    // ---------- Helpers (bulletproof) ----------
+    function clickIfPresent(id) {
+        var el = document.getElementById(id);
+        if (el) {
+            el.click();
+            return true;
+        }
+        return false;
+    }
+
+    function clickFirstPresent(ids) {
+        for (var i = 0; i < ids.length; i++) {
+            if (clickIfPresent(ids[i])) return true;
+        }
+        return false;
+    }
+
+    function goThenFocus(url, inputId, delay) {
+        // If we're already on the target page, just focus — no reload
+        var current = window.location.pathname.split('/').pop() || 'index.html';
+        var target = url;
+        if (current === target) {
+            var inp = document.getElementById(inputId);
+            if (inp) {
+                inp.focus();
+                if (inp.select) inp.select();
+                inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            return;
+        }
+        // Different page: stash the focus request, navigate, let boot() pick it up
+        try {
+            sessionStorage.setItem('studyHubFocusAfterNav', inputId);
+        } catch (e) {}
+        location.href = url;
+    }
+
+    function scrollToSelector(sel) {
+        var el = document.querySelector(sel);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            // Flash it so the user sees what was highlighted
+            el.style.transition = 'box-shadow 0.3s ease';
+            el.style.boxShadow = '0 0 0 3px rgba(94,234,212,0.55), 0 0 40px rgba(94,234,212,0.35)';
+            setTimeout(function () {
+                el.style.boxShadow = '';
+            }, 1500);
+            return true;
+        }
+        return false;
+    }
+
+    function openBlockerSettingsSafe() {
+        if (window.studyHubBlocker && typeof window.studyHubBlocker.settings === 'function') {
+            window.studyHubBlocker.settings();
+        } else {
+            // Fallback: dispatch Shift+Click behavior on the blocker button if it exists
+            var btn = document.getElementById('blockerToggle');
+            if (btn) {
+                // Simulate the shift-click path
+                var ev = new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true });
+                btn.dispatchEvent(ev);
+            } else {
+                cpToast('Blocker is not available on this page');
+            }
+        }
+    }
+
+    function openTrashSafe() {
+        if (typeof window.openTrashModal === 'function') {
+            window.openTrashModal();
+            return;
+        }
+        // Fallback: click the trash button
+        var btn = document.getElementById('trashBtn');
+        if (btn) btn.click();
+        else cpToast('Trash is not available on this page');
+    }
+
+    function openCalendarSafe() {
+        var btn = document.getElementById('calendarExpandBtn');
+        if (btn) {
+            btn.click();
+            return;
+        }
+        // Fallback: some pages render the modal directly
+        var modal = document.getElementById('calendarModal');
+        if (modal) {
+            modal.style.display = 'flex';
+            // Trigger a re-render if the calendar init exists
+            if (typeof window.initCalendar === 'function') {
+                try { window.initCalendar(); } catch (e) {}
+            }
+        } else {
+            cpToast('Calendar is not available on this page');
+        }
+    }
+
+    // ---------- Toast (self-contained, no dependencies) ----------
+    function cpToast(msg) {
+        if (typeof window.showToast === 'function') { window.showToast(msg); return; }
+        if (!document.body) return;
+        var wrap = document.getElementById('cpToastWrap');
+        if (!wrap) {
+            wrap = document.createElement('div');
+            wrap.id = 'cpToastWrap';
+            wrap.className = 'cpw-toastwrap';
+            document.body.appendChild(wrap);
+        }
+        var t = document.createElement('div');
+        t.className = 'cpw-toast';
+        t.textContent = msg;
+        wrap.appendChild(t);
+        while (wrap.children.length > 3) wrap.removeChild(wrap.firstChild);
+        setTimeout(function () {
+            t.style.opacity = '0';
+            t.style.transform = 'translateY(-6px)';
+            setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 220);
+        }, 2600);
+    }
+
+    // ---------- Clipboard (with legacy fallback) ----------
+    function legacyCopy(text) {
+        try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        } catch (e) {}
+    }
+
+    function copyText(text, okMsg) {
+        var done = function () { cpToast(okMsg || ('Copied: ' + text)); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, function () { legacyCopy(text); done(); });
+        } else {
+            legacyCopy(text);
+            done();
+        }
+    }
+
+    // ---------- Tool targets (edit these to wire your own widgets) ----------
+    // Each tool tries, in order: scroll to selector → click a button id →
+    // scroll to any selector → navigate to the page.
+    var TOOL_TARGETS = {
+        calc:  { name: 'Calculator',    ids: ['calculatorBtn', 'calcBtn', 'openCalculator'],     selectors: ['.calculator-widget', '.calculator-card', '#calculatorWidget'],        page: 'calculator.html' },
+        vault: { name: 'Study Vault',   ids: ['studyVaultBtn', 'vaultBtn', 'vaultToggle'],       selectors: ['.study-vault', '.vault-widget', '#studyVault'],                       page: 'files.html' },
+        marks: { name: 'Mark Analyzer', ids: ['marksAnalyzerBtn', 'marksBtn', 'analyzerBtn'],    selectors: ['.marks-analyzer', '.marks-widget', '#marksAnalyzer', '.grade-analyzer'], page: 'index.html' }
     };
 
     function openToolTarget(key) {
@@ -6229,6 +6422,7 @@ function openFile(fileId, mode) {
         boot();
     }
 })();
+
 // ================================================================
 // BREAK REMINDER — every 50 minutes, repeats forever
 // ================================================================
