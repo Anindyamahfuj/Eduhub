@@ -5749,9 +5749,9 @@ function openFile(fileId, mode) {
         { id: 'study.timer60',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 60 min',    hint: '1 hour focus block',      keywords: ['timer','countdown','60','hour','deep'],             action: function () { startTaskTimer(60); } },
         { id: 'study.timerCustom', group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · Custom…',   hint: 'pick 1–120 min',          keywords: ['timer','custom','minutes','countdown'],                 action: function () { openTimerModal(); } },
         { id: 'study.stopwatch',   group: 'study', icon: '<i class="ph ph-stopwatch" aria-hidden="true"></i>',   label: 'Stopwatch (Deep Work)',  hint: 'counts up in Deep Work timer', keywords: ['stopwatch','count','up','track','time'],             action: function () { toggleStopwatch(); } },
-        { id: 'study.translate',   group: 'study', icon: '<i class="ph ph-translate" aria-hidden="true"></i>',   label: 'Translate Text…',        hint: 'translator · languages',   keywords: ['translate','translator','language','bangla','english'], action: function () { openTranslator(); } },
-        { id: 'study.tasks',       group: 'study', icon: '<i class="ph ph-list-checks" aria-hidden="true"></i>', label: 'Open Quick Tasks',       hint: 'todo · checklist',         keywords: ['task','tasks','todo','list','checklist'],               action: function () { openQuickTasks(true); } },
-        { id: 'study.addTask',     group: 'study', icon: '<i class="ph ph-plus-circle" aria-hidden="true"></i>', label: 'Add Quick Task',         hint: 'type text first, then run', keywords: ['task','add','new','todo'],                             action: function (q) { openQuickTasks(true, String(q || '')); } },
+        { id: 'study.translate',   group: 'study', icon: '<i class="ph ph-translate" aria-hidden="true"></i>',   label: 'Translate Text…',        hint: 'runs the page text translator', keywords: ['translate','translator','language','bangla','english'], action: function (q) { openTextTranslator(q); } },
+        { id: 'study.tasks',       group: 'study', icon: '<i class="ph ph-list-checks" aria-hidden="true"></i>', label: 'Open Priority Matrix',   hint: 'dashboard · eisenhower',   keywords: ['task','tasks','todo','list','checklist','priority','matrix'], action: function () { openPriorityMatrix(); } },
+        { id: 'study.addTask',     group: 'study', icon: '<i class="ph ph-plus-circle" aria-hidden="true"></i>', label: 'Add Priority Task',      hint: 'type text first, then run', keywords: ['task','add','new','todo','priority'],                  action: function (q) { openPriorityMatrix(String(q || '')); } },
         { id: 'study.vault',       group: 'study', icon: '<i class="ph ph-vault" aria-hidden="true"></i>',       label: 'Open Study Vault',       hint: 'materials · storage',      keywords: ['vault','storage','materials','files','resources'],      action: function () { openToolTarget('vault'); } },
         { id: 'study.marks',       group: 'study', icon: '<i class="ph ph-chart-bar" aria-hidden="true"></i>',   label: 'Mark Analyzer',          hint: 'grades · results',         keywords: ['mark','marks','grade','grades','gpa','analyzer','result','score'], action: function () { openToolTarget('marks'); } },
 
@@ -6429,7 +6429,7 @@ function openFile(fileId, mode) {
     // Result: exactly two timers in the whole app — the page widgets —
     // and the palette is their universal remote.
     // ==================================================================
-    var PENDING_TIMER_KEY = 'studyHubTimerAction';
+    var PENDING_ACTION_KEY = 'studyHubTimerAction';
     var DASH_PAGE = 'index.html';
 
     // Optional override for custom builds: a timer registered through the
@@ -6461,9 +6461,9 @@ function openFile(fileId, mode) {
                   document.getElementById('deepworkDisplay'));
     }
 
-    function queuePendingTimer(kind, minutes) {
+    function queuePendingAction(data) {
         try {
-            sessionStorage.setItem(PENDING_TIMER_KEY, JSON.stringify({ kind: kind, minutes: minutes || null }));
+            sessionStorage.setItem(PENDING_ACTION_KEY, JSON.stringify(data));
         } catch (e) {}
     }
 
@@ -6515,7 +6515,7 @@ function openFile(fileId, mode) {
         }
         // Not on the Dashboard (or widget missing): go there, then the
         // deferred action in boot() presses Start once the widget is wired.
-        queuePendingTimer('task', Math.round(minutes));
+        queuePendingAction({ kind: 'task', minutes: Math.round(minutes) });
         if (currentPage() === DASH_PAGE) { cpToast('Task Timer widget not found on this page'); return; }
         cpToast('Opening the Dashboard — Task Timer will start (' + Math.round(minutes) + ' min)');
         location.href = DASH_PAGE;
@@ -6530,7 +6530,7 @@ function openFile(fileId, mode) {
                             : 'Deep Work timer is already counting');
             return;
         }
-        queuePendingTimer('deep', null);
+        queuePendingAction({ kind: 'deep' });
         if (currentPage() === DASH_PAGE) { cpToast('Deep Work widget not found on this page'); return; }
         cpToast('Opening the Dashboard — Deep Work timer will start');
         location.href = DASH_PAGE;
@@ -6541,47 +6541,66 @@ function openFile(fileId, mode) {
 
     // Stop the Task Timer (and cancel any queued auto-start).
     function stopTaskTimer() {
-        try { sessionStorage.removeItem(PENDING_TIMER_KEY); } catch (e) {}
+        try { sessionStorage.removeItem(PENDING_ACTION_KEY); } catch (e) {}
         if (clickIfPresent('pomoStop')) { cpToast('Task Timer stopped'); return; }
         cpToast('Task Timer is not on this page');
     }
 
-    // Called from boot(): starts a timer that was requested on another page.
-    // script.js wires the widgets around DOMContentLoaded, so the runner
-    // retries until a click visibly makes the display tick, then confirms
-    // with a short chime. No floating pill is ever created.
-    function runPendingTimerAction() {
+    // Called from boot(): finishes a request made on another page — start a
+    // timer, add a priority task, or open the text translator. Retries until
+    // the widget is wired (verified by a visible effect), then confirms.
+    function runPendingAction() {
         var raw = null;
-        try { raw = sessionStorage.getItem(PENDING_TIMER_KEY); } catch (e) {}
+        try { raw = sessionStorage.getItem(PENDING_ACTION_KEY); } catch (e) {}
         if (!raw) return;
         var act = null;
-        try { act = JSON.parse(raw); } catch (e) {}
-        try { sessionStorage.removeItem(PENDING_TIMER_KEY); } catch (e) {}
-        if (!act || (act.kind !== 'task' && act.kind !== 'deep')) return;
+        try { act = JSON.parse(raw); } catch (e1) {}
+        try { sessionStorage.removeItem(PENDING_ACTION_KEY); } catch (e2) {}
+        if (!act || !act.kind) return;
 
         var tries = 0;
         function retry() {
-            if (tries >= 25) { cpToast('Could not auto-start the timer — use the Dashboard widgets'); return; }
+            if (tries >= 25) {
+                cpToast(act.kind === 'translate'
+                    ? 'Text translator widget not found — open it on the Dashboard'
+                    : 'Could not auto-run it — use the Dashboard widget');
+                return;
+            }
             setTimeout(attempt, 350);
         }
         function attempt() {
             tries++;
-            var disp = document.getElementById(act.kind === 'task' ? 'pomoDisplay' : 'deepworkDisplay');
-            if (!disp) { retry(); return; }
-            var before = disp.textContent;
-            var ok = (act.kind === 'task') ? driveTaskTimer(act.minutes || 25) : driveDeepWork();
-            if (!ok) { retry(); return; }
-            setTimeout(function () {
-                if (disp.textContent !== before) {        // display is ticking → really started
+            if (act.kind === 'task' || act.kind === 'deep') {
+                var disp = document.getElementById(act.kind === 'task' ? 'pomoDisplay' : 'deepworkDisplay');
+                if (!disp) { retry(); return; }
+                var before = disp.textContent;
+                var ok = (act.kind === 'task') ? driveTaskTimer(act.minutes || 25) : driveDeepWork();
+                if (!ok) { retry(); return; }
+                setTimeout(function () {
+                    if (disp.textContent !== before) {        // display is ticking → really started
+                        ensureAudio();
+                        beep(1);
+                        cpToast(act.kind === 'task'
+                            ? '▶ Task Timer started · ' + (act.minutes || 25) + ' min'
+                            : '▶ Deep Work timer started — stopwatch mode');
+                    } else {
+                        retry();
+                    }
+                }, 1100);
+            } else if (act.kind === 'priority') {
+                if (act.text && String(act.text).trim()) {
+                    // your own add handler clears the input when it runs —
+                    // that is the wiring check; retry until it succeeds
+                    if (drivePriorityMatrix(act.text, true) === false) { retry(); return; }
                     ensureAudio();
                     beep(1);
-                    cpToast(act.kind === 'task'
-                        ? '▶ Task Timer started · ' + (act.minutes || 25) + ' min'
-                        : '▶ Deep Work timer started — stopwatch mode');
+                    cpToast('▶ Added to Priority Matrix from the palette');
                 } else {
-                    retry();
+                    if (drivePriorityMatrix('', false) === false) { retry(); return; }
                 }
-            }, 1100);
+            } else if (act.kind === 'translate') {
+                if (!driveTextTranslator(act.text || '', 0)) { retry(); return; }
+            }
         }
         setTimeout(attempt, 450);
     }
@@ -6612,191 +6631,216 @@ function openFile(fileId, mode) {
         setTimeout(function () { inp.focus(); inp.select(); }, 60);
     }
 
-    // ---------- Translator (Google endpoint → MyMemory fallback) ----------
-    var LANGS = [
-        ['auto', 'Auto-detect'], ['en', 'English'], ['bn', 'Bangla / বাংলা'],
-        ['hi', 'Hindi / हिन्दी'], ['ur', 'Urdu / اردو'], ['ar', 'Arabic / العربية'],
-        ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['tr', 'Turkish'],
-        ['id', 'Indonesian'], ['ms', 'Malay'], ['zh-CN', 'Chinese'], ['ja', 'Japanese'],
-        ['ko', 'Korean'], ['ru', 'Russian'], ['pt', 'Portuguese'], ['it', 'Italian']
-    ];
+    // ==================================================================
+    // DISSOLVED: "Translate Text" + "Quick Tasks" (v4.2)
+    // The palette no longer runs its own translator modal or its own
+    // saved task list. It now drives the REAL Dashboard widgets:
+    //   • Translate Text → the text translator widget on index.html
+    //     (injected by eduhub-texttranslate.js). Its markup is never
+    //     assumed — the widget is DETECTED at runtime by looking for an
+    //     input/textarea inside any element whose id/class mentions
+    //     "translat".
+    //   • Quick Tasks → the Priority Matrix (Eisenhower) on index.html:
+    //     tasks are typed into #priorityInput and added through your own
+    //     #addPriorityBtn handler (same storage, same history entries).
+    //     Old saved Quick Tasks (studyHubQuickTasks) are migrated into
+    //     the matrix automatically on the next Dashboard visit.
+    // ==================================================================
 
-    function langOptions(selected) {
-        return LANGS.map(function (l) {
-            return '<option value="' + l[0] + '"' + (l[0] === selected ? ' selected' : '') + '>' + escapeHtml(l[1]) + '</option>';
-        }).join('');
-    }
+    // ---------- Translate Text → the page's text translator ----------
+    function findTextTranslator() {
+        var all = document.querySelectorAll('input, textarea, button, div, section, aside, form, article, fieldset');
+        var scored = [];
+        for (var i = 0; i < all.length; i++) {
+            var el = all[i];
+            var cls = (el.className && typeof el.className === 'string') ? el.className : '';
+            var sig = ((el.id || '') + ' ' + cls).toLowerCase();
+            if (sig.indexOf('translat') === -1) continue;
+            var isText = sig.indexOf('texttranslat') !== -1 || sig.indexOf('text-translat') !== -1;
+            scored.push({ el: el, score: isText ? 0 : 1 });
+        }
+        if (!scored.length) return null;
+        scored.sort(function (a, b) { return a.score - b.score; });
 
-    function openTranslator() {
-        if (document.getElementById('cpwTranslateModal')) return;
-        var ov = openOverlay('cpwTranslateModal',
-            '<div class="cpw-card" role="dialog" aria-label="Translator">' +
-                '<div class="cpw-card-title"><span>🌐 Translate</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
-                '<div class="cpw-langs">' +
-                    '<select id="cpwFrom">' + langOptions('auto') + '</select>' +
-                    '<button type="button" class="cpw-btn" id="cpwSwap" title="Swap languages">⇄</button>' +
-                    '<select id="cpwTo">' + langOptions('en') + '</select>' +
-                '</div>' +
-                '<textarea id="cpwSrc" rows="3" placeholder="Type or paste text to translate…" maxlength="2000"></textarea>' +
-                '<div class="cpw-actions">' +
-                    '<button type="button" class="cpw-primary" id="cpwGo">Translate</button>' +
-                    '<button type="button" class="cpw-ghost" id="cpwCopy" disabled>Copy</button>' +
-                '</div>' +
-                '<div class="cpw-result" id="cpwOut">Translation appears here.</div>' +
-            '</div>');
-        var fromSel = ov.querySelector('#cpwFrom');
-        var toSel = ov.querySelector('#cpwTo');
-        var src = ov.querySelector('#cpwSrc');
-        var out = ov.querySelector('#cpwOut');
-        var go = ov.querySelector('#cpwGo');
-        var copyBtn = ov.querySelector('#cpwCopy');
-
-        function translateNow() {
-            var q = src.value.trim();
-            if (!q) { out.textContent = 'Type some text first.'; return; }
-            var sl = fromSel.value;
-            var tl = toSel.value;
-            go.disabled = true;
-            go.textContent = 'Translating…';
-            var url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' +
-                encodeURIComponent(sl) + '&tl=' + encodeURIComponent(tl) + '&dt=t&q=' + encodeURIComponent(q);
-            fetch(url)
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                    var segs = (data && data[0]) || [];
-                    var txt = segs.map(function (s) { return (s && s[0]) || ''; }).join('');
-                    if (!txt) throw new Error('empty');
-                    if (sl === 'auto' && data[2]) {
-                        var opt = fromSel.querySelector('option[value="' + data[2] + '"]');
-                        if (opt) fromSel.value = data[2];
-                    }
-                    out.textContent = txt;
-                    copyBtn.disabled = false;
-                    go.disabled = false;
-                    go.textContent = 'Translate';
-                })
-                .catch(function () {
-                    // Fallback: MyMemory (needs an explicit source language)
-                    if (sl !== 'auto') {
-                        fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(q) +
-                              '&langpair=' + encodeURIComponent(sl) + '|' + encodeURIComponent(tl))
-                            .then(function (r) { return r.json(); })
-                            .then(function (d) {
-                                var txt = d && d.responseData && d.responseData.translatedText;
-                                if (!txt || String(txt).indexOf('MYMEMORY WARNING') !== -1) throw new Error('no');
-                                out.textContent = txt;
-                                copyBtn.disabled = false;
-                            })
-                            .catch(function () {
-                                out.textContent = 'Translation failed — check your internet connection and try again.';
-                            })
-                            .then(function () { go.disabled = false; go.textContent = 'Translate'; });
-                    } else {
-                        out.textContent = 'Translation failed — check your internet connection, or pick a source language instead of Auto-detect.';
-                        go.disabled = false;
-                        go.textContent = 'Translate';
-                    }
-                });
+        var input = null, container = null, toggle = null, j, k;
+        for (j = 0; j < scored.length && !input; j++) {
+            var el2 = scored[j].el;
+            var tag = (el2.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea') {
+                var ty = (el2.getAttribute && el2.getAttribute('type') || '').toLowerCase();
+                if (tag === 'textarea' || ty === '' || ty === 'text' || ty === 'search') {
+                    input = el2;
+                    container = el2.parentElement;
+                }
+            } else if (el2.querySelector) {
+                var inner = el2.querySelector('textarea, input[type="text"], input[type="search"], input:not([type])');
+                if (inner) { input = inner; container = el2; }
+            }
+        }
+        if (!input) {
+            // No input anywhere — the widget may be folded; remember a toggle button.
+            for (k = 0; k < scored.length && !toggle; k++) {
+                if ((scored[k].el.tagName || '').toLowerCase() === 'button') toggle = scored[k].el;
+            }
+            return { input: null, toggle: toggle };
         }
 
-        go.addEventListener('click', translateNow);
-        copyBtn.addEventListener('click', function () { copyText(out.textContent, 'Translation copied'); });
-        ov.querySelector('#cpwSwap').addEventListener('click', function () {
-            if (fromSel.value === 'auto') { cpToast('Pick a source language first to swap'); return; }
-            var f = fromSel.value;
-            fromSel.value = toSel.value;
-            toSel.value = f;
-        });
-        src.addEventListener('keydown', function (e) {
-            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); translateNow(); }
-        });
-        setTimeout(function () { src.focus(); }, 60);
+        // Find the widget's trigger button: search near the input first,
+        // then the whole page. Never clicked blindly — must look relevant.
+        var trigger = null;
+        var scopes = [];
+        if (container) scopes.push(container);
+        if (container && container.parentElement) scopes.push(container.parentElement);
+        scopes.push(document);
+        for (var s = 0; s < scopes.length && !trigger; s++) {
+            var btns = scopes[s].querySelectorAll('button');
+            for (var m = 0; m < btns.length; m++) {
+                var bcls = (btns[m].className && typeof btns[m].className === 'string') ? btns[m].className : '';
+                var lbl = ((btns[m].textContent || '') + ' ' + (btns[m].id || '') + ' ' + bcls).toLowerCase();
+                if (/translat|convert|submit/.test(lbl) || /^\s*(go|send)\s*$/i.test(btns[m].textContent || '')) {
+                    trigger = btns[m];
+                    break;
+                }
+            }
+        }
+        return { input: input, container: container, trigger: trigger, toggle: null };
     }
 
-    // ---------- Quick Tasks (saved on this device) ----------
-    var TASKS_KEY = 'studyHubQuickTasks';
+    // Types into the detected widget and presses its button. Returns true
+    // when the widget was found and handled (or honestly reported missing).
+    function driveTextTranslator(q, tries) {
+        tries = tries || 0;
+        if (tries > 8) { cpToast('Text translator widget not found on this page'); return true; }
+        var w = findTextTranslator();
+        if (w && w.input) {
+            var target = w.container || w.input;
+            if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (q) {
+                try { w.input.value = q; } catch (e0) {}
+                try { w.input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e1) {}
+                if (w.trigger) {
+                    w.trigger.click();
+                    cpToast('▶ Sent to the text translator');
+                } else {
+                    try { w.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); } catch (e2) {}
+                    cpToast('▶ Text placed in the translator — press its Translate button if it did not run');
+                }
+            } else {
+                cpToast('Text translator opened — type or paste below');
+            }
+            setTimeout(function () {
+                try { w.input.focus(); if (w.input.select) w.input.select(); } catch (e3) {}
+            }, 180);
+            return true;
+        }
+        if (w && w.toggle) {            // folded widget — unfold it, then retry
+            try { w.toggle.click(); } catch (e4) {}
+            setTimeout(function () { driveTextTranslator(q, tries + 1); }, 450);
+            return true;
+        }
+        return false;                   // nothing that looks like a translator here
+    }
 
-    function loadTasks() {
+    function openTextTranslator(query) {
+        var q = String(query || '').replace(/^\s*[>@#=]+\s*/, '').trim();
+        if (driveTextTranslator(q, 0)) return;
+        // Not on this page → the widget lives on the Dashboard.
+        queuePendingAction({ kind: 'translate', text: q });
+        if (currentPage() === DASH_PAGE) { cpToast('Text translator widget not found on this page'); return; }
+        cpToast('Opening the Dashboard — text translator will open' + (q ? ' with your text' : ''));
+        location.href = DASH_PAGE;
+    }
+
+    // ---------- Quick Tasks → the Priority Matrix (Eisenhower) ----------
+    function hasPriorityMatrix() {
+        return !!(document.getElementById('priorityInput') && document.getElementById('addPriorityBtn'));
+    }
+
+    // Adds through YOUR OWN widget: #priorityInput + #addPriorityBtn (same
+    // quadrant select, same storage writes, same history entry). Returns
+    // 'added' | 'focused' | false (false = widget present but not wired yet).
+    function drivePriorityMatrix(prefill, quiet) {
+        var inp = document.getElementById('priorityInput');
+        var btn = document.getElementById('addPriorityBtn');
+        var quad = document.getElementById('priorityQuadrant');
+        if (!inp || !btn) return false;
+        var sec = document.querySelector('.priority-matrix-section');
+        if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        var text = String(prefill || '').replace(/^\s*[>@#=]+\s*/, '').trim();
+        if (text) {
+            inp.value = text;
+            btn.click();
+            if (inp.value !== '') return false;   // click not handled → widget not wired yet
+            if (!quiet) {
+                var qLabel = 'task';
+                try {
+                    if (quad && quad.selectedOptions && quad.selectedOptions[0]) qLabel = quad.selectedOptions[0].text;
+                    else if (quad && quad.value) qLabel = quad.value;
+                } catch (e5) {}
+                cpToast('▶ Added to Priority Matrix · ' + String(qLabel).trim());
+            }
+            return 'added';
+        }
+        if (!quiet) cpToast('Priority Matrix is ready — type a task & press Add');
+        setTimeout(function () { try { inp.focus(); } catch (e6) {} }, 180);
+        return 'focused';
+    }
+
+    function openPriorityMatrix(prefill) {
+        if (hasPriorityMatrix()) {
+            drivePriorityMatrix(prefill, false);
+            return;
+        }
+        queuePendingAction({ kind: 'priority', text: String(prefill || '') });
+        if (currentPage() === DASH_PAGE) { cpToast('Priority Matrix widget not found on this page'); return; }
+        cpToast('Opening the Dashboard — Priority Matrix will open' + (String(prefill || '').trim() ? ' with your task' : ''));
+        location.href = DASH_PAGE;
+    }
+
+    // One-time migration: saved Quick Tasks (studyHubQuickTasks) are added
+    // into the Priority Matrix through the real widget, then the old key is
+    // retired. Runs on the Dashboard; retries briefly if the widget is not
+    // wired yet. Nothing is invented — the matrix's own add path is used.
+    var migrateTries = 0;
+    function migrateQuickTasks() {
+        var raw = null;
+        try { raw = localStorage.getItem('studyHubQuickTasks'); } catch (e) {}
+        if (!raw) return;
+        var tasks = null;
+        try { tasks = JSON.parse(raw); } catch (e1) {}
+        if (!tasks || !tasks.length) {
+            try { localStorage.removeItem('studyHubQuickTasks'); } catch (e2) {}
+            return;
+        }
+        var addable = tasks.filter(function (t) { return t && t.t && String(t.t).trim(); });
+        if (!addable.length) {
+            try { localStorage.removeItem('studyHubQuickTasks'); } catch (e3) {}
+            return;
+        }
+        if (!hasPriorityMatrix()) return;          // migrate on a later Dashboard visit
+        migrateTries++;
+        var notAdded = [];
+        var done = 0;
+        for (var i = 0; i < addable.length; i++) {
+            if (drivePriorityMatrix(addable[i].t, true) === 'added') done++;
+            else notAdded.push(addable[i]);
+        }
+        if (notAdded.length && migrateTries < 6) {  // widget not wired yet — retry shortly
+            setTimeout(migrateQuickTasks, 900);
+            return;
+        }
+        var keep = notAdded;   // blank/junk entries are dropped, not preserved
         try {
-            var a = JSON.parse(localStorage.getItem(TASKS_KEY) || '[]');
-            return Array.isArray(a) ? a : [];
-        } catch (e) { return []; }
-    }
-
-    function saveTasks(a) {
-        try { localStorage.setItem(TASKS_KEY, JSON.stringify(a)); } catch (e) {}
-    }
-
-    function renderTasksPanel() {
-        var listEl = document.getElementById('cpwTaskList');
-        if (!listEl) return;
-        var tasks = loadTasks();
-        if (!tasks.length) {
-            listEl.innerHTML = '<div class="cpw-result" style="color:#8ea0b5">No tasks yet — add your first one above.</div>';
-        } else {
-            listEl.innerHTML = tasks.map(function (t, i) {
-                return '<div class="cpw-task' + (t.done ? ' done' : '') + '" data-i="' + i + '">' +
-                    '<button type="button" class="cpw-check" title="Toggle done">' + (t.done ? '✓' : '') + '</button>' +
-                    '<span class="cpw-task-text">' + escapeHtml(t.t) + '</span>' +
-                    '<button type="button" class="cpw-del" data-del title="Delete">✕</button></div>';
-            }).join('');
+            if (keep.length) localStorage.setItem('studyHubQuickTasks', JSON.stringify(keep));
+            else localStorage.removeItem('studyHubQuickTasks');
+        } catch (e4) {}
+        if (done > 0) {
+            ensureAudio();
+            beep(1);
+            cpToast('Migrated ' + done + ' saved Quick Task' + (done === 1 ? '' : 's') +
+                    ' into the Priority Matrix — check the Urgent & Important box');
         }
-        var open = tasks.filter(function (t) { return !t.done; }).length;
-        var countEl = document.getElementById('cpwTaskCount');
-        if (countEl) countEl.textContent = tasks.length ? (open + ' open · ' + (tasks.length - open) + ' done') : 'Nothing pending 🎉';
     }
-
-    function openQuickTasks(focusAdd, prefill) {
-        if (document.getElementById('cpwTasksModal')) { renderTasksPanel(); return; }
-        var ov = openOverlay('cpwTasksModal',
-            '<div class="cpw-card cpw-card-sm" role="dialog" aria-label="Quick tasks">' +
-                '<div class="cpw-card-title"><span>✅ Quick Tasks</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
-                '<div class="cpw-taskadd">' +
-                    '<input type="text" id="cpwTaskIn" placeholder="Add a task — e.g. Revise physics ch 4" maxlength="120">' +
-                    '<button type="button" class="cpw-primary" id="cpwTaskAdd" style="flex:0 0 auto">Add</button>' +
-                '</div>' +
-                '<div id="cpwTaskList"></div>' +
-                '<div class="cpw-actions" style="justify-content:space-between">' +
-                    '<span class="cpw-count" id="cpwTaskCount"></span>' +
-                    '<button type="button" class="cpw-ghost" id="cpwTaskClear">Clear done</button>' +
-                '</div>' +
-            '</div>');
-        var inp = ov.querySelector('#cpwTaskIn');
-        if (prefill && String(prefill).trim()) inp.value = String(prefill).replace(/^\s*[>@#=]\s*/, '').trim();
-
-        function addFromInput() {
-            var v = inp.value.trim();
-            if (!v) return;
-            var tasks = loadTasks();
-            tasks.unshift({ t: v, done: false, ts: Date.now() });
-            saveTasks(tasks);
-            inp.value = '';
-            renderTasksPanel();
-        }
-        ov.querySelector('#cpwTaskAdd').addEventListener('click', addFromInput);
-        inp.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') { e.preventDefault(); addFromInput(); }
-        });
-        ov.querySelector('#cpwTaskClear').addEventListener('click', function () {
-            saveTasks(loadTasks().filter(function (t) { return !t.done; }));
-            renderTasksPanel();
-        });
-        ov.querySelector('#cpwTaskList').addEventListener('click', function (e) {
-            var row = e.target.closest ? e.target.closest('.cpw-task') : null;
-            if (!row) return;
-            var i = parseInt(row.getAttribute('data-i'), 10);
-            var tasks = loadTasks();
-            if (!tasks[i]) return;
-            if (e.target.closest('[data-del]')) tasks.splice(i, 1);
-            else tasks[i].done = !tasks[i].done;
-            saveTasks(tasks);
-            renderTasksPanel();
-        });
-
-        renderTasksPanel();
-        if (focusAdd !== false) setTimeout(function () { inp.focus(); }, 60);
-    }
-
     // ---------- Help modal ----------
     function openHelpModal() {
         if (document.getElementById('cpwHelpModal')) return;
@@ -6817,7 +6861,7 @@ function openFile(fileId, mode) {
             'The Stopwatch IS the Deep Work timer now: it counts up on the Dashboard. Pause it there or run "Stop Deep Work" — stopping logs your minutes.',
             'The bottom-right pill also opens the palette — one click.',
             'Recently used commands float to the top automatically.',
-            'Translate supports auto-detect; Quick Tasks are saved on this device.',
+            'Translate and tasks run the Dashboard widgets now: the text translator and the Priority Matrix. Old saved Quick Tasks are migrated into the matrix automatically.',
             'Type part of a name — fuzzy search finds it ("pomo" → Start Pomodoro).'
         ];
         openOverlay('cpwHelpModal',
@@ -6837,7 +6881,8 @@ function openFile(fileId, mode) {
         initCommandPalette();   // guarded inside — safe even if called twice
         injectHintPill();       // "Press Ctrl + K for details" (adopts a snippet-placed pill)
         try { localStorage.removeItem('studyHubCpTimer'); } catch (e) {}   // old floating-pill state (dissolved)
-        runPendingTimerAction(); // start a timer requested from another page
+        runPendingAction();      // finish a request made on another page (timer / task / translate)
+        migrateQuickTasks();     // dissolve old saved Quick Tasks into the Priority Matrix
         try {
             var wantFocus = sessionStorage.getItem('studyHubFocusAfterNav');
             if (wantFocus) {
@@ -6862,8 +6907,10 @@ function openFile(fileId, mode) {
         startTimer: startTaskTimer,
         stopTimer: stopTaskTimer,
         startDeepWork: startDeepWork,
-        openTranslator: openTranslator,
-        openQuickTasks: openQuickTasks,
+        openTranslator: openTextTranslator,      // dissolved → runs the page text translator
+        openQuickTasks: openPriorityMatrix,      // dissolved → runs the Priority Matrix
+        openTextTranslator: openTextTranslator,
+        openPriorityMatrix: openPriorityMatrix,
         openHelp: openHelpModal
     };
 
@@ -6873,7 +6920,6 @@ function openFile(fileId, mode) {
         boot();
     }
 })();
-
 // ================================================================
 // BREAK REMINDER — every 50 minutes, repeats forever
 // ================================================================
