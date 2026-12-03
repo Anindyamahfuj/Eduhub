@@ -5456,6 +5456,7 @@ function openFile(fileId, mode) {
 }
 
 // ================================================================
+// ================================================================
 // COMMAND PALETTE v4 — improved & expanded (builds on v3)
 // Ctrl+K to open · Esc to close · ↑↓ navigate · Enter run · Tab autocomplete
 //
@@ -5468,6 +5469,13 @@ function openFile(fileId, mode) {
 //   • Instant calculator inside the palette: type =25*4+10 → Enter copies
 //   • Search the Web, Copy Page Link, Palette Help & Shortcuts
 //   • Timers survive page navigation (state kept in localStorage)
+//   • DISSOLVED (v4.1): the palette no longer runs its own timers.
+//     "Start Timer" (5/10/25/45/60 + custom) now drives the DASHBOARD
+//     TASK TIMER — it sets your minutes and presses Start for you.
+//     The "Stopwatch" now IS the Deep Work timer (counts up there).
+//     From any other page the palette opens the Dashboard and starts
+//     the right timer automatically. Two timers total — the page
+//     widgets — and the palette is their universal remote.
 //   • No-op-proof v2: unavailable actions now SAY SO via a toast instead
 //     of silently doing nothing
 //   • No-overlap guarantee: floating corner buttons (Study Vault, Mark
@@ -5735,13 +5743,13 @@ function openFile(fileId, mode) {
         { id: 'make.notice', group: 'make', icon: '<i class="ph ph-push-pin" aria-hidden="true"></i>', label: 'New Notice', hint: 'pin · announce',  keywords: ['new','add','notice','pin'],   action: function () { goThenFocus('notice.html', 'noticeInput'); } },
 
         // ---- Study tools (v4) ----
-        { id: 'study.timer5',      group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 5 min',    hint: 'quick countdown',          keywords: ['timer','countdown','5','minutes','break'],              action: function () { startTimer(5); } },
-        { id: 'study.timer10',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 10 min',   hint: 'short sprint',             keywords: ['timer','countdown','10','minutes','sprint'],            action: function () { startTimer(10); } },
-        { id: 'study.timer25',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 25 min',   hint: 'pomodoro focus block',     keywords: ['timer','pomodoro','focus','25','minutes'],              action: function () { startTimer(25); } },
-        { id: 'study.timer45',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 45 min',   hint: 'long focus session',       keywords: ['timer','countdown','45','minutes','session'],           action: function () { startTimer(45); } },
-        { id: 'study.timer60',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Start Timer · 1 hour',   hint: 'deep work countdown',      keywords: ['timer','countdown','60','hour','deep'],                 action: function () { startTimer(60); } },
-        { id: 'study.timerCustom', group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Custom Timer…',          hint: 'pick any length',          keywords: ['timer','custom','minutes','countdown'],                 action: function () { openTimerModal(); } },
-        { id: 'study.stopwatch',   group: 'study', icon: '<i class="ph ph-stopwatch" aria-hidden="true"></i>',   label: 'Stopwatch',              hint: 'count up · track time',    keywords: ['stopwatch','count','up','track','time'],                action: function () { toggleStopwatch(); } },
+        { id: 'study.timer5',      group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 5 min',     hint: 'sets 5 min & starts it',  keywords: ['timer','countdown','5','minutes','break'],           action: function () { startTaskTimer(5); } },
+        { id: 'study.timer10',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 10 min',    hint: 'sets 10 min & starts it', keywords: ['timer','countdown','10','minutes','sprint'],         action: function () { startTaskTimer(10); } },
+        { id: 'study.timer25',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 25 min',    hint: 'pomodoro focus block',    keywords: ['timer','pomodoro','focus','25','minutes'],          action: function () { startTaskTimer(25); } },
+        { id: 'study.timer45',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 45 min',    hint: 'long focus block',        keywords: ['timer','countdown','45','minutes','session'],        action: function () { startTaskTimer(45); } },
+        { id: 'study.timer60',     group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · 60 min',    hint: '1 hour focus block',      keywords: ['timer','countdown','60','hour','deep'],             action: function () { startTaskTimer(60); } },
+        { id: 'study.timerCustom', group: 'study', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',       label: 'Task Timer · Custom…',   hint: 'pick 1–120 min',          keywords: ['timer','custom','minutes','countdown'],                 action: function () { openTimerModal(); } },
+        { id: 'study.stopwatch',   group: 'study', icon: '<i class="ph ph-stopwatch" aria-hidden="true"></i>',   label: 'Stopwatch (Deep Work)',  hint: 'counts up in Deep Work timer', keywords: ['stopwatch','count','up','track','time'],             action: function () { toggleStopwatch(); } },
         { id: 'study.translate',   group: 'study', icon: '<i class="ph ph-translate" aria-hidden="true"></i>',   label: 'Translate Text…',        hint: 'translator · languages',   keywords: ['translate','translator','language','bangla','english'], action: function () { openTranslator(); } },
         { id: 'study.tasks',       group: 'study', icon: '<i class="ph ph-list-checks" aria-hidden="true"></i>', label: 'Open Quick Tasks',       hint: 'todo · checklist',         keywords: ['task','tasks','todo','list','checklist'],               action: function () { openQuickTasks(true); } },
         { id: 'study.addTask',     group: 'study', icon: '<i class="ph ph-plus-circle" aria-hidden="true"></i>', label: 'Add Quick Task',         hint: 'type text first, then run', keywords: ['task','add','new','todo'],                             action: function (q) { openQuickTasks(true, String(q || '')); } },
@@ -6410,176 +6418,185 @@ function openFile(fileId, mode) {
         schedulePillPlacement();
     }
 
-    // ---------- Timer (survives page navigation via localStorage) ----------
-    var TIMER_KEY = 'studyHubCpTimer';
-    var timerState = null;   // { end, paused, remaining, total }
-    var timerInt = null;
+    // ==================================================================
+    // DISSOLVED TIMER SYSTEM (v4.1)
+    // The palette no longer runs its own countdown or stopwatch.
+    //   • "Start Timer" (5/10/25/45/60 + custom) → the DASHBOARD TASK
+    //     TIMER (Pomodoro widget): the palette sets your minutes, then
+    //     presses Start for you (stop → reset → start).
+    //   • "Stopwatch" → the DEEP WORK timer: it counts up there.
+    //   • From any other page the palette opens index.html first and a
+    //     deferred action below starts the right timer automatically.
+    // Result: exactly two timers in the whole app — the page widgets —
+    // and the palette is their universal remote.
+    // ==================================================================
+    var PENDING_TIMER_KEY = 'studyHubTimerAction';
+    var DASH_PAGE = 'index.html';
 
-    function fmtClock(ms) {
-        var s = Math.max(0, Math.round(ms / 1000));
-        var hh = Math.floor(s / 3600);
-        var mm = Math.floor((s % 3600) / 60);
-        var ss = s % 60;
-        var mmss = (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
-        return hh > 0 ? hh + ':' + (mm < 10 ? '0' : '') + mmss : mmss;
+    // Optional override for custom builds: a timer registered through the
+    // bridge still wins over the Task Timer widget.
+    //   window.studyHubTimerBridge.register({ name:'Task timer', start: fn });
+    var pageTimerHandler = null;
+    window.studyHubTimerBridge = {
+        register: function (h) {
+            if (!h || typeof h.start !== 'function') return;
+            pageTimerHandler = {
+                name: h.name || 'Page timer',
+                start: h.start,
+                stop: (typeof h.stop === 'function') ? h.stop : null,
+                pause: (typeof h.pause === 'function') ? h.pause : null,
+                resume: (typeof h.resume === 'function') ? h.resume : null
+            };
+        },
+        unregister: function () { pageTimerHandler = null; }
+    };
+
+    function hasTaskTimer() {
+        return !!(document.getElementById('pomoStart') &&
+                  document.getElementById('pomoDuration') &&
+                  document.getElementById('pomoDisplay'));
     }
 
-    function ensureTimerStack() {
-        var stack = document.getElementById('cpwStack');
-        if (!stack) {
-            stack = document.createElement('div');
-            stack.id = 'cpwStack';
-            stack.className = 'cpw-stack';
-            (document.body || document.documentElement).appendChild(stack);
-        }
-        return stack;
+    function hasDeepWork() {
+        return !!(document.getElementById('dwStart') &&
+                  document.getElementById('deepworkDisplay'));
     }
 
-    function saveTimerState() {
+    function queuePendingTimer(kind, minutes) {
         try {
-            if (!timerState) { localStorage.removeItem(TIMER_KEY); return; }
-            localStorage.setItem(TIMER_KEY, JSON.stringify({
-                end: timerState.end, paused: timerState.paused,
-                remaining: timerState.remaining, total: timerState.total
-            }));
+            sessionStorage.setItem(PENDING_TIMER_KEY, JSON.stringify({ kind: kind, minutes: minutes || null }));
         } catch (e) {}
     }
 
-    function startTimer(minutes) {
+    function currentPage() {
+        return window.location.pathname.split('/').pop() || DASH_PAGE;
+    }
+
+    // Press Start on the Task Timer with a given duration (widget is wired).
+    // Uses only your own code paths: #pomoDuration value + your resetTimer()
+    // (which reads the duration input) + your start button.
+    function driveTaskTimer(minutes) {
+        var dur = document.getElementById('pomoDuration');
+        var stopB = document.getElementById('pomoStop');
+        var resetB = document.getElementById('pomoReset');
+        var startB = document.getElementById('pomoStart');
+        if (!dur || !resetB || !startB) return false;
+        var mins = Math.max(1, Math.min(120, Math.round(minutes)));
+        dur.value = String(mins);
+        if (stopB) stopB.click();      // ensure it is not running first
+        resetB.click();                // loads the new duration into the display
+        startB.click();                // starts countdown + pomodoro logging
+        return true;
+    }
+
+    // Press Start on the Deep Work timer (widget is wired). Safe when it is
+    // already running — your dwStart handler ignores a second start.
+    function driveDeepWork() {
+        var startB = document.getElementById('dwStart');
+        if (!startB) return false;
+        startB.click();
+        return true;
+    }
+
+    function startTaskTimer(minutes) {
         minutes = parseFloat(minutes);
         if (!(minutes > 0)) { cpToast('Enter a valid number of minutes'); return; }
-        if (minutes > 600) minutes = 600;
-        var ms = Math.round(minutes * 60000);
-        timerState = { end: Date.now() + ms, paused: false, remaining: ms, total: ms };
-        saveTimerState();
-        ensureAudio();
-        ensureTimerWidget();
-        cpToast('Timer started · ' + fmtClock(ms));
-        tickTimer();
-    }
-
-    function tickTimer() {
-        if (timerInt) clearInterval(timerInt);
-        timerInt = setInterval(function () {
-            if (!timerState) { clearInterval(timerInt); timerInt = null; return; }
-            if (!timerState.paused) {
-                timerState.remaining = timerState.end - Date.now();
-                if (timerState.remaining <= 0) finishTimer();
-            }
-            updateTimerWidget();
-        }, 400);
-        updateTimerWidget();
-    }
-
-    function finishTimer() {
-        if (timerInt) { clearInterval(timerInt); timerInt = null; }
-        timerState = null;
-        try { localStorage.removeItem(TIMER_KEY); } catch (e) {}
-        beep(3);
-        cpToast('⏰ Timer finished — great work!');
-        var pill = document.getElementById('cpwTimerPill');
-        if (pill) {
-            pill.classList.add('cpw-done');
-            var t = pill.querySelector('.cpw-time');
-            if (t) t.textContent = '00:00';
+        if (minutes > 120) { minutes = 120; cpToast('Task Timer caps at 120 min'); }
+        if (pageTimerHandler) {
+            try {
+                pageTimerHandler.start(minutes);
+                cpToast('▶ ' + pageTimerHandler.name + ' started · ' + Math.round(minutes) + ' min');
+                return;
+            } catch (e) { /* fall through to the real widget */ }
         }
-    }
-
-    function pauseTimer() {
-        if (!timerState || timerState.paused) return;
-        timerState.paused = true;
-        timerState.remaining = Math.max(0, timerState.end - Date.now());
-        saveTimerState();
-        updateTimerWidget();
-    }
-
-    function resumeTimer() {
-        if (!timerState || !timerState.paused) return;
-        timerState.paused = false;
-        timerState.end = Date.now() + timerState.remaining;
-        saveTimerState();
-        updateTimerWidget();
-    }
-
-    function resetTimer() {
-        if (!timerState) return;
-        var ms = timerState.total;
-        timerState = { end: Date.now() + ms, paused: false, remaining: ms, total: ms };
-        saveTimerState();
-        var pill = document.getElementById('cpwTimerPill');
-        if (pill) pill.classList.remove('cpw-done');
-        updateTimerWidget();
-    }
-
-    function stopTimer() {
-        if (timerInt) { clearInterval(timerInt); timerInt = null; }
-        timerState = null;
-        try { localStorage.removeItem(TIMER_KEY); } catch (e) {}
-        var pill = document.getElementById('cpwTimerPill');
-        if (pill && pill.parentNode) pill.parentNode.removeChild(pill);
-    }
-
-    function updateTimerWidget() {
-        var pill = document.getElementById('cpwTimerPill');
-        if (!pill) return;
-        var t = pill.querySelector('.cpw-time');
-        if (t && timerState) {
-            t.textContent = fmtClock(timerState.paused ? timerState.remaining : Math.max(0, timerState.end - Date.now()));
+        if (hasTaskTimer()) {
+            driveTaskTimer(minutes);
+            cpToast('▶ Task Timer started · ' + Math.round(minutes) + ' min');
+            return;
         }
-        var pb = pill.querySelector('[data-timer-act="pause"]');
-        if (pb) pb.textContent = (timerState && timerState.paused) ? '▶' : '⏸';
+        // Not on the Dashboard (or widget missing): go there, then the
+        // deferred action in boot() presses Start once the widget is wired.
+        queuePendingTimer('task', Math.round(minutes));
+        if (currentPage() === DASH_PAGE) { cpToast('Task Timer widget not found on this page'); return; }
+        cpToast('Opening the Dashboard — Task Timer will start (' + Math.round(minutes) + ' min)');
+        location.href = DASH_PAGE;
     }
 
-    function ensureTimerWidget() {
-        var stack = ensureTimerStack();
-        var pill = document.getElementById('cpwTimerPill');
-        if (pill) { pill.classList.remove('cpw-done'); return pill; }
-        pill = document.createElement('div');
-        pill.id = 'cpwTimerPill';
-        pill.className = 'cpw-timer';
-        pill.innerHTML = '<span class="cpw-ic">⏰</span>' +
-            '<span class="cpw-time">00:00</span>' +
-            '<button type="button" class="cpw-btn" data-timer-act="pause" title="Pause / resume">⏸</button>' +
-            '<button type="button" class="cpw-btn" data-timer-act="reset" title="Restart">↺</button>' +
-            '<button type="button" class="cpw-btn" data-timer-act="stop" title="Stop timer">✕</button>';
-        stack.appendChild(pill);
-        pill.addEventListener('click', function (e) {
-            var act = (e.target && e.target.getAttribute) ? e.target.getAttribute('data-timer-act') : null;
-            if (!act) return;
-            if (act === 'pause') { if (timerState && timerState.paused) resumeTimer(); else pauseTimer(); }
-            else if (act === 'reset') resetTimer();
-            else if (act === 'stop') stopTimer();
-        });
-        return pill;
-    }
-
-    function restoreTimer() {
-        if (!document.body) return;
-        var saved = null;
-        try { saved = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); } catch (e) {}
-        if (!saved || typeof saved.end !== 'number') return;
-        if (saved.paused && saved.remaining > 0) {
-            timerState = { end: saved.end, paused: true, remaining: saved.remaining, total: saved.total || saved.remaining };
-            ensureTimerWidget();
-            tickTimer();
-        } else if (!saved.paused && saved.end > Date.now() + 300) {
-            timerState = { end: saved.end, paused: false, remaining: saved.end - Date.now(), total: saved.total };
-            ensureTimerWidget();
-            tickTimer();
-        } else {
-            try { localStorage.removeItem(TIMER_KEY); } catch (e) {}
+    function startDeepWork() {
+        if (hasDeepWork()) {
+            var disp = document.getElementById('deepworkDisplay');
+            var wasIdle = disp && disp.textContent === '00:00:00';
+            driveDeepWork();
+            cpToast(wasIdle ? '▶ Deep Work timer started — stopwatch mode (counts up)'
+                            : 'Deep Work timer is already counting');
+            return;
         }
+        queuePendingTimer('deep', null);
+        if (currentPage() === DASH_PAGE) { cpToast('Deep Work widget not found on this page'); return; }
+        cpToast('Opening the Dashboard — Deep Work timer will start');
+        location.href = DASH_PAGE;
+    }
+
+    // The "Stopwatch" command IS the Deep Work timer now (it counts up there).
+    function toggleStopwatch() { startDeepWork(); }
+
+    // Stop the Task Timer (and cancel any queued auto-start).
+    function stopTaskTimer() {
+        try { sessionStorage.removeItem(PENDING_TIMER_KEY); } catch (e) {}
+        if (clickIfPresent('pomoStop')) { cpToast('Task Timer stopped'); return; }
+        cpToast('Task Timer is not on this page');
+    }
+
+    // Called from boot(): starts a timer that was requested on another page.
+    // script.js wires the widgets around DOMContentLoaded, so the runner
+    // retries until a click visibly makes the display tick, then confirms
+    // with a short chime. No floating pill is ever created.
+    function runPendingTimerAction() {
+        var raw = null;
+        try { raw = sessionStorage.getItem(PENDING_TIMER_KEY); } catch (e) {}
+        if (!raw) return;
+        var act = null;
+        try { act = JSON.parse(raw); } catch (e) {}
+        try { sessionStorage.removeItem(PENDING_TIMER_KEY); } catch (e) {}
+        if (!act || (act.kind !== 'task' && act.kind !== 'deep')) return;
+
+        var tries = 0;
+        function retry() {
+            if (tries >= 25) { cpToast('Could not auto-start the timer — use the Dashboard widgets'); return; }
+            setTimeout(attempt, 350);
+        }
+        function attempt() {
+            tries++;
+            var disp = document.getElementById(act.kind === 'task' ? 'pomoDisplay' : 'deepworkDisplay');
+            if (!disp) { retry(); return; }
+            var before = disp.textContent;
+            var ok = (act.kind === 'task') ? driveTaskTimer(act.minutes || 25) : driveDeepWork();
+            if (!ok) { retry(); return; }
+            setTimeout(function () {
+                if (disp.textContent !== before) {        // display is ticking → really started
+                    ensureAudio();
+                    beep(1);
+                    cpToast(act.kind === 'task'
+                        ? '▶ Task Timer started · ' + (act.minutes || 25) + ' min'
+                        : '▶ Deep Work timer started — stopwatch mode');
+                } else {
+                    retry();
+                }
+            }, 1100);
+        }
+        setTimeout(attempt, 450);
     }
 
     function openTimerModal() {
         if (document.getElementById('cpwTimerModal')) return;
         var ov = openOverlay('cpwTimerModal',
-            '<div class="cpw-card cpw-card-sm" role="dialog" aria-label="Custom timer">' +
-                '<div class="cpw-card-title"><span>⏰ Custom Timer</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
+            '<div class="cpw-card cpw-card-sm" role="dialog" aria-label="Task Timer duration">' +
+                '<div class="cpw-card-title"><span>⏰ Task Timer — custom duration</span><button type="button" class="cpw-btn" data-cpw-close title="Close">✕</button></div>' +
+                '<div class="cpw-result" style="margin-bottom:10px">Runs on the Dashboard Task Timer — the palette sets the minutes and presses Start for you (1–120 min).</div>' +
                 '<label style="display:block;font:600 11px/1 var(--font,system-ui,sans-serif);text-transform:uppercase;letter-spacing:.08em;color:#8ea0b5;margin:0 0 6px">Minutes</label>' +
-                '<input type="number" id="cpwTimerMin" min="0.5" max="600" step="0.5" value="10">' +
+                '<input type="number" id="cpwTimerMin" min="1" max="120" step="1" value="25">' +
                 '<div class="cpw-actions">' +
-                    '<button type="button" class="cpw-primary" id="cpwTimerGo">Start timer</button>' +
+                    '<button type="button" class="cpw-primary" id="cpwTimerGo">Start Task Timer</button>' +
                     '<button type="button" class="cpw-ghost" data-cpw-close>Cancel</button>' +
                 '</div>' +
             '</div>');
@@ -6588,85 +6605,12 @@ function openFile(fileId, mode) {
         go.addEventListener('click', function () {
             var v = parseFloat(inp.value);
             closeOverlay(ov);
-            startTimer(v);
+            startTaskTimer(v);
         });
         inp.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') { e.preventDefault(); go.click(); }
         });
         setTimeout(function () { inp.focus(); inp.select(); }, 60);
-    }
-
-    // ---------- Stopwatch ----------
-    var swState = null;   // { running, startTs, acc }
-    var swInt = null;
-
-    function swElapsed() {
-        if (!swState) return 0;
-        return swState.acc + (swState.running ? Date.now() - swState.startTs : 0);
-    }
-
-    function updateStopwatchWidget() {
-        var pill = document.getElementById('cpwStopwatchPill');
-        if (!pill) return;
-        var t = pill.querySelector('.cpw-time');
-        if (t) t.textContent = fmtClock(swElapsed());
-        var pb = pill.querySelector('[data-sw-act="pause"]');
-        if (pb && swState) pb.textContent = swState.running ? '⏸' : '▶';
-    }
-
-    function tickStopwatch() {
-        if (swInt) clearInterval(swInt);
-        swInt = setInterval(function () {
-            if (!swState) { clearInterval(swInt); swInt = null; return; }
-            updateStopwatchWidget();
-        }, 250);
-        updateStopwatchWidget();
-    }
-
-    function ensureStopwatchWidget() {
-        var stack = ensureTimerStack();
-        var pill = document.getElementById('cpwStopwatchPill');
-        if (pill) return pill;
-        pill = document.createElement('div');
-        pill.id = 'cpwStopwatchPill';
-        pill.className = 'cpw-timer';
-        pill.innerHTML = '<span class="cpw-ic">⏱</span>' +
-            '<span class="cpw-time">00:00</span>' +
-            '<button type="button" class="cpw-btn" data-sw-act="pause" title="Pause / resume">⏸</button>' +
-            '<button type="button" class="cpw-btn" data-sw-act="reset" title="Reset to zero">↺</button>' +
-            '<button type="button" class="cpw-btn" data-sw-act="stop" title="Close stopwatch">✕</button>';
-        stack.appendChild(pill);
-        pill.addEventListener('click', function (e) {
-            var act = (e.target && e.target.getAttribute) ? e.target.getAttribute('data-sw-act') : null;
-            if (!act) return;
-            if (act === 'pause') {
-                if (swState && swState.running) { swState.acc = swElapsed(); swState.running = false; }
-                else if (swState) { swState.running = true; swState.startTs = Date.now(); }
-                updateStopwatchWidget();
-            } else if (act === 'reset') {
-                if (swState) { swState.acc = 0; swState.running = true; swState.startTs = Date.now(); }
-                updateStopwatchWidget();
-            } else if (act === 'stop') {
-                if (swInt) { clearInterval(swInt); swInt = null; }
-                swState = null;
-                if (pill.parentNode) pill.parentNode.removeChild(pill);
-            }
-        });
-        return pill;
-    }
-
-    function toggleStopwatch() {
-        var pill = document.getElementById('cpwStopwatchPill');
-        if (pill && swState) {
-            if (swState.running) { swState.acc = swElapsed(); swState.running = false; }
-            else { swState.running = true; swState.startTs = Date.now(); }
-            updateStopwatchWidget();
-            return;
-        }
-        swState = { running: true, startTs: Date.now(), acc: 0 };
-        ensureStopwatchWidget();
-        tickStopwatch();
-        cpToast('Stopwatch started');
     }
 
     // ---------- Translator (Google endpoint → MyMemory fallback) ----------
@@ -6870,7 +6814,8 @@ function openFile(fileId, mode) {
             ['Instant calculator', 'type <kbd>=</kbd> then math — e.g. =25*4+10']
         ];
         var tips = [
-            'Timers keep counting even if you navigate to another page of the app.',
+            'Start Timer commands run the Dashboard Task Timer — the palette sets your minutes and presses Start. From any other page it opens the Dashboard and starts it there.',
+            'The Stopwatch IS the Deep Work timer now: it counts up on the Dashboard. Pause it there or run "Stop Deep Work" — stopping logs your minutes.',
             'The bottom-right pill also opens the palette — one click.',
             'Recently used commands float to the top automatically.',
             'Translate supports auto-detect; Quick Tasks are saved on this device.',
@@ -6887,12 +6832,13 @@ function openFile(fileId, mode) {
             '</div>');
     }
 
-    // ---------- Boot: styles + keys + pill + timer restore + deferred focus ----------
+    // ---------- Boot: styles + keys + pill + deferred timer + deferred focus ----------
     function boot() {
         injectToolStyles();
         initCommandPalette();   // guarded inside — safe even if called twice
-        injectHintPill();       // "Press Ctrl + K for details"
-        restoreTimer();         // resume a timer started on another page
+        injectHintPill();       // "Press Ctrl + K for details" (adopts a snippet-placed pill)
+        try { localStorage.removeItem('studyHubCpTimer'); } catch (e) {}   // old floating-pill state (dissolved)
+        runPendingTimerAction(); // start a timer requested from another page
         try {
             var wantFocus = sessionStorage.getItem('studyHubFocusAfterNav');
             if (wantFocus) {
@@ -6914,8 +6860,9 @@ function openFile(fileId, mode) {
     window.openCommandPalette = openCommandPalette;
     window.closeCommandPalette = closeCommandPalette;
     window.studyHubPaletteTools = {
-        startTimer: startTimer,
-        stopTimer: stopTimer,
+        startTimer: startTaskTimer,
+        stopTimer: stopTaskTimer,
+        startDeepWork: startDeepWork,
         openTranslator: openTranslator,
         openQuickTasks: openQuickTasks,
         openHelp: openHelpModal
