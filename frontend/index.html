@@ -273,15 +273,12 @@
 <!-- ============================================================
   TASK 2 · "Press Ctrl + K for details" hint for index.html
   ------------------------------------------------------------
-  HOW TO USE: paste this whole block right BEFORE the closing
-  </body> tag of index.html.
-
-  NOTE: the improved command-palette.js already shows this same
-  pill automatically on every page it is loaded on, and it auto-
-  adjusts the pill position so floating buttons (Study Vault /
-  Mark Analyzer) never overlap it. Use this snippet only if you
-  want the hint hardcoded in index.html as well — the id is
-  shared (cpHintPill), so you will never get two pills at once.
+  The palette lives inside script.js (command-palette v4.1) and
+  auto-injects this pill on every page. If a pill with this id is
+  already in the markup, the palette ADOPTS it instead of making a
+  second one — so you never get two pills.
+  The palette timer commands now drive the Task Timer / Deep Work
+  widgets above (dissolved system, no separate palette timers).
 ============================================================ -->
 <button type="button" id="cpHintPill" class="cpw-pill"
         title="Open the command palette (Ctrl + K)"
@@ -303,23 +300,12 @@
     pill.addEventListener('click', function () {
       if (typeof window.initCommandPalette === 'function') window.initCommandPalette();
       if (typeof window.openCommandPalette === 'function') { window.openCommandPalette(); }
-      else { console.warn('[cp] command-palette.js is not loaded on this page'); }
+      else { console.warn('[cp] command palette not loaded on this page (it lives inside script.js)'); }
     });
   })();
 </script>
 <!-- ================== end Ctrl+K hint ====================== -->
 
-<script>
-  (function () {
-    var pill = document.getElementById('cpHintPill');
-    if (!pill) return;
-    pill.addEventListener('click', function () {
-      if (typeof window.initCommandPalette === 'function') window.initCommandPalette();
-      if (typeof window.openCommandPalette === 'function') { window.openCommandPalette(); }
-      else { console.warn('[cp] command-palette.js is not loaded on this page'); }
-    });
-  })();
-</script>    
 <script src="script.js"></script>
 <script src="eduhub-shortcuts.js"></script>
 <script src="eduhub-ai.js"></script>
