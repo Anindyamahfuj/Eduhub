@@ -273,12 +273,15 @@
 <!-- ============================================================
   TASK 2 · "Press Ctrl + K for details" hint for index.html
   ------------------------------------------------------------
-  The palette lives inside script.js (command-palette v4.1) and
+  The palette lives inside script.js (command-palette v4.3) and
   auto-injects this pill on every page. If a pill with this id is
   already in the markup, the palette ADOPTS it instead of making a
   second one — so you never get two pills.
-  The palette timer commands now drive the Task Timer / Deep Work
-  widgets above (dissolved system, no separate palette timers).
+  Fully dissolved (v4.3): the palette offers NO timer, stopwatch,
+  translate or priority-matrix commands of its own. Those features
+  are the real widgets above (Task Timer, Deep Work Timer, text
+  translator, Priority Matrix); the palette only presses their
+  buttons via the Start/Stop/Reset Pomodoro & Deep Work commands.
 ============================================================ -->
 <button type="button" id="cpHintPill" class="cpw-pill"
         title="Open the command palette (Ctrl + K)"
