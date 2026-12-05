@@ -5456,7 +5456,6 @@ function openFile(fileId, mode) {
 }
 
 // ================================================================
-// ================================================================
 // COMMAND PALETTE v4 — improved & expanded (builds on v3)
 // Ctrl+K to open · Esc to close · ↑↓ navigate · Enter run · Tab autocomplete
 //
@@ -5481,6 +5480,14 @@ function openFile(fileId, mode) {
 //     Analyzer, back-to-top FABs…) are nudged a bit upward so they never
 //     sit under the "Press Ctrl + K" pill — and if anything still
 //     collides, the pill itself lifts above the stack automatically
+//   • CROSS-PAGE TOOL HANDOFF (v4.4): "Open Study Vault", "Mark Analyzer"
+//     and "Jump to Calculator" now work from EVERY page. The palette first
+//     looks for the widget on the current page (exact ids → known
+//     selectors → any id/class/data-tool containing the tool's name →
+//     visible button text); if the widget lives on another page, the
+//     palette deep-links there (#cp-tool=vault) and the palette running
+//     on that page auto-opens the widget on boot — with retries, so
+//     scripts that build the widget late are covered too.
 //
 // WIRING (index.html):
 //   <script src="command-palette.js"></script>   ← same as before
@@ -5534,18 +5541,18 @@ function openFile(fileId, mode) {
     }
 
     function scrollToSelector(sel) {
-        var el = document.querySelector(sel);
-        if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            // Flash it so the user sees what was highlighted
-            el.style.transition = 'box-shadow 0.3s ease';
-            el.style.boxShadow = '0 0 0 3px rgba(94,234,212,0.55), 0 0 40px rgba(94,234,212,0.35)';
-            setTimeout(function () {
-                el.style.boxShadow = '';
-            }, 1500);
-            return true;
-        }
-        return false;
+        // Accepts a selector string OR a DOM element; hidden stubs are
+        // skipped so the caller can try its next fallback instead.
+        var el = (typeof sel === 'string') ? document.querySelector(sel) : sel;
+        if (!el || !cpElVisible(el)) return false;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // Flash it so the user sees what was highlighted
+        el.style.transition = 'box-shadow 0.3s ease';
+        el.style.boxShadow = '0 0 0 3px rgba(94,234,212,0.55), 0 0 40px rgba(94,234,212,0.35)';
+        setTimeout(function () {
+            el.style.boxShadow = '';
+        }, 1500);
+        return true;
     }
 
     function openBlockerSettingsSafe() {
@@ -5642,32 +5649,198 @@ function openFile(fileId, mode) {
     }
 
     // ---------- Tool targets (edit these to wire your own widgets) ----------
-    // Each tool tries, in order: scroll to selector → click a button id →
-    // scroll to any selector → navigate to the page.
+    // tryOpenTool(key) tries, in order:
+    //   1. click a button id from `ids`
+    //   2. scroll to a selector from `selectors` (hidden stubs are skipped)
+    //   3. per-tool custom opener (vault can expose window.studyHubVault)
+    //   4. click any element whose id/class/data-tool contains an `anyAttrs`
+    //      word — clickable elements (button / a / [role=button] …) first
+    //   5. click a visible element whose text / title / aria-label contains
+    //      a `textWords` phrase; non-clickable matches are scrolled to
+    // If nothing matches on the CURRENT page, openToolTarget() deep-links
+    // to the tool's `page` with "#cp-tool=<key>", and the palette running
+    // on that page auto-opens the widget on boot (applyPendingTool below,
+    // with retries for scripts that build the widget late). That is why
+    // these commands now work from every page.
     var TOOL_TARGETS = {
-        calc:  { name: 'Calculator',    ids: ['calculatorBtn', 'calcBtn', 'openCalculator'],     selectors: ['.calculator-widget', '.calculator-card', '#calculatorWidget'],        page: 'calculator.html' },
-        vault: { name: 'Study Vault',   ids: ['studyVaultBtn', 'vaultBtn', 'vaultToggle'],       selectors: ['.study-vault', '.vault-widget', '#studyVault'],                       page: 'files.html' },
-        marks: { name: 'Mark Analyzer', ids: ['marksAnalyzerBtn', 'marksBtn', 'analyzerBtn'],    selectors: ['.marks-analyzer', '.marks-widget', '#marksAnalyzer', '.grade-analyzer'], page: 'index.html' }
+        calc:  {
+            name: 'Calculator',
+            ids: ['calculatorBtn', 'calcBtn', 'openCalculator'],
+            selectors: ['.calculator-widget', '.calculator-card', '#calculatorWidget'],
+            anyAttrs: ['calculator'],
+            textWords: ['calculator'],
+            page: 'calculator.html'
+        },
+        vault: {
+            name: 'Study Vault',
+            ids: ['studyVaultBtn', 'vaultBtn', 'vaultToggle'],
+            selectors: ['.study-vault', '.vault-widget', '#studyVault'],
+            anyAttrs: ['vault'],
+            textWords: ['study vault', 'vault'],
+            page: 'files.html'
+        },
+        marks: {
+            name: 'Mark Analyzer',
+            ids: ['marksAnalyzerBtn', 'marksBtn', 'analyzerBtn'],
+            selectors: ['.marks-analyzer', '.marks-widget', '#marksAnalyzer', '.grade-analyzer'],
+            anyAttrs: ['analyzer', 'marks'],
+            textWords: ['mark analyzer', 'marks analyzer', 'analyzer'],
+            page: 'index.html'
+        }
     };
 
-    function openToolTarget(key) {
+    function cpIsOwnUi(el) {
+        // never "find" the palette's own widgets (palette, pill, modals)
+        return !!(el && el.closest && el.closest('#commandPalette, #cpHintPill, [id^="cpw"]'));
+    }
+
+    function cpElVisible(el) {
+        if (!el || !el.getBoundingClientRect) return false;
+        var r = el.getBoundingClientRect();
+        if (r.width <= 0 && r.height <= 0) return false;
+        var st = window.getComputedStyle ? window.getComputedStyle(el) : null;
+        return !st || (st.display !== 'none' && st.visibility !== 'hidden');
+    }
+
+    function cpLooksClickable(el) {
+        var tag = (el.tagName || '').toLowerCase();
+        if (tag === 'button' || tag === 'a' || tag === 'input') return true;
+        if (el.getAttribute && el.getAttribute('role') === 'button') return true;
+        if (el.onclick) return true;
+        return false;
+    }
+
+    function cpAttrCandidates(t) {
+        // generic match: any element whose id/class/data-tool contains a word
+        var out = [];
+        for (var i = 0; i < t.anyAttrs.length; i++) {
+            var w = t.anyAttrs[i];
+            var sel = '[id*="' + w + '" i],[class*="' + w + '" i],[data-tool*="' + w + '" i]';
+            try {
+                var list = document.querySelectorAll(sel);
+                for (var j = 0; j < list.length; j++) {
+                    if (!cpIsOwnUi(list[j]) && out.indexOf(list[j]) === -1) out.push(list[j]);
+                }
+            } catch (e) { /* old engine without the "i" flag — skip */ }
+        }
+        return out;
+    }
+
+    function cpTextCandidates(t) {
+        // elements whose text / title / aria-label names the tool
+        var pool = document.querySelectorAll(
+            'button, a, [role="button"], .fab, [class*="btn"], [class*="fab"], [title], [aria-label]'
+        );
+        var out = [];
+        for (var i = 0; i < pool.length; i++) {
+            var el = pool[i];
+            if (cpIsOwnUi(el)) continue;
+            var hay = (
+                (el.textContent || '') + ' ' +
+                ((el.getAttribute && el.getAttribute('title')) || '') + ' ' +
+                ((el.getAttribute && el.getAttribute('aria-label')) || '')
+            ).toLowerCase();
+            for (var j = 0; j < t.textWords.length; j++) {
+                if (hay.indexOf(t.textWords[j]) !== -1) { out.push(el); break; }
+            }
+        }
+        return out;
+    }
+
+    // One full local attempt to open the tool. Returns false when the
+    // widget is not on this page (or is not built yet).
+    function tryOpenTool(key) {
         var t = TOOL_TARGETS[key];
         if (!t) return false;
+
+        // 1) exact button ids  →  2) known selectors
         if (clickFirstPresent(t.ids)) return true;
         for (var i = 0; i < t.selectors.length; i++) {
             if (scrollToSelector(t.selectors[i])) return true;
         }
+
+        // 3) per-tool custom opener
         if (key === 'vault' && window.studyHubVault && typeof window.studyHubVault.open === 'function') {
             window.studyHubVault.open();
             return true;
         }
-        var current = window.location.pathname.split('/').pop() || 'index.html';
-        if (current === t.page) {
+
+        // 4) generic id/class/data-tool match — click the first clickable
+        var c, firstVisible = null;
+        var cands = cpAttrCandidates(t).sort(function (a, b) {
+            return (cpLooksClickable(b) ? 1 : 0) - (cpLooksClickable(a) ? 1 : 0);
+        });
+        for (c = 0; c < cands.length; c++) {
+            if (!cpElVisible(cands[c])) continue;
+            if (cpLooksClickable(cands[c])) { cands[c].click(); return true; }
+            if (!firstVisible) firstVisible = cands[c];
+        }
+
+        // 5) visible text / title / aria-label match (clickables only)
+        var txt = cpTextCandidates(t);
+        for (c = 0; c < txt.length; c++) {
+            if (cpElVisible(txt[c]) && cpLooksClickable(txt[c])) { txt[c].click(); return true; }
+        }
+
+        // non-clickable container matched? scroll to it so the user at
+        // least lands on the right spot
+        if (firstVisible) { scrollToSelector(firstVisible); return true; }
+        return false;
+    }
+
+    function openToolTarget(key) {
+        var t = TOOL_TARGETS[key];
+        if (!t) return false;
+        if (tryOpenTool(key)) return true;
+
+        // The widget isn't on this page → deep-link to its home page; the
+        // palette running THERE auto-opens it on boot (applyPendingTool).
+        var current = (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
+        if (current === t.page.toLowerCase()) {
             cpToast(t.name + ': widget not found on this page — see TOOL_TARGETS in command-palette.js');
             return true;
         }
-        location.href = t.page;
+        window.location.href = t.page + '#cp-tool=' + encodeURIComponent(key);
         return true;
+    }
+
+    // ---------- (v4.4) Cross-page tool handoff ----------
+    // openToolTarget() deep-links like "files.html#cp-tool=vault" when the
+    // widget lives on another page. On boot we read that hash, strip it
+    // (so a plain refresh won't re-open the widget), then try to open it
+    // with retries — late scripts (eduhub-*.js…) may still be building it.
+    var TOOL_RETRY_DELAYS = [300, 800, 1500, 2500, 4000];
+
+    function readPendingTool() {
+        try {
+            var m = (window.location.hash || '').match(/cp-tool=([a-z-]+)/i);
+            if (!m) return null;
+            var key = m[1].toLowerCase();
+            if (!TOOL_TARGETS[key]) return null;
+            if (window.history && typeof window.history.replaceState === 'function') {
+                window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+            return key;
+        } catch (e) { return null; }
+    }
+
+    function applyPendingTool(key) {
+        var t = TOOL_TARGETS[key];
+        if (!t) return;
+        var done = false;
+        var lastDelay = TOOL_RETRY_DELAYS[TOOL_RETRY_DELAYS.length - 1];
+        var attempt = function () {
+            if (done) return;
+            if (tryOpenTool(key)) {
+                done = true;
+                cpToast(t.name + ' opened');
+            }
+        };
+        attempt();
+        TOOL_RETRY_DELAYS.forEach(function (d) { setTimeout(attempt, d); });
+        setTimeout(function () {
+            if (!done) cpToast('Could not open ' + t.name + ' automatically — it lives on ' + t.page);
+        }, lastDelay + 300);
     }
 
     // ---------- Command registry ----------
@@ -5686,12 +5859,12 @@ function openFile(fileId, mode) {
         { id: 'go.notice',  group: 'go', icon: '<i class="ph ph-megaphone" aria-hidden="true"></i>', label: 'Notice',            hint: 'pinboard · bulletin',        keywords: ['notice','announce','bulletin'],   action: function () { location.href = 'notice.html'; } },
 
         // ---- Actions ----
-        { id: 'do.pomoStart', group: 'do', icon: '<i class="ph ph-play" aria-hidden="true"></i>',  label: 'Start Task Timer',    hint: 'timer · focus 25',      keywords: ['pomo','timer','focus','start'],  action: function () { if (!clickIfPresent('pomoStart')) cpToast('Pomodoro controls are not on this page'); } },
-        { id: 'do.pomoStop',  group: 'do', icon: '<i class="ph ph-stop" aria-hidden="true"></i>',  label: 'Stop Task timer',     hint: 'pause timer',           keywords: ['stop','pause','pomo'],           action: function () { if (!clickIfPresent('pomoStop')) cpToast('Pomodoro controls are not on this page'); } },
-        { id: 'do.pomoReset', group: 'do', icon: '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>',  label: 'Reset Task timer',    hint: 'clear timer',           keywords: ['reset','clear','pomo'],          action: function () { if (!clickIfPresent('pomoReset')) cpToast('Pomodoro controls are not on this page'); } },
-        { id: 'do.dwStart',   group: 'do', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',  label: 'Start Stopwatch(deepwork)',   hint: 'flow · long focus',     keywords: ['deepwork','deep','flow','start'],action: function () { if (!clickIfPresent('dwStart')) cpToast('Deep Work controls are not on this page'); } },
-        { id: 'do.dwStop',    group: 'do', icon: '<i class="ph ph-pause" aria-hidden="true"></i>',  label: 'Stop Stopwatch(deepwork)',    hint: 'end deep session',      keywords: ['deepwork','stop','end'],         action: function () { if (!clickIfPresent('dwStop')) cpToast('Deep Work controls are not on this page'); } },
-        { id: 'do.dwReset',   group: 'do', icon: '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>',  label: 'Reset Stopwatch(deepwork)',   hint: 'clear deep timer',      keywords: ['deepwork','reset'],              action: function () { if (!clickIfPresent('dwReset')) cpToast('Deep Work controls are not on this page'); } },
+        { id: 'do.pomoStart', group: 'do', icon: '<i class="ph ph-play" aria-hidden="true"></i>',  label: 'Start Pomodoro',    hint: 'timer · focus 25',      keywords: ['pomo','timer','focus','start'],  action: function () { if (!clickIfPresent('pomoStart')) cpToast('Pomodoro controls are not on this page'); } },
+        { id: 'do.pomoStop',  group: 'do', icon: '<i class="ph ph-stop" aria-hidden="true"></i>',  label: 'Stop Pomodoro',     hint: 'pause timer',           keywords: ['stop','pause','pomo'],           action: function () { if (!clickIfPresent('pomoStop')) cpToast('Pomodoro controls are not on this page'); } },
+        { id: 'do.pomoReset', group: 'do', icon: '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>',  label: 'Reset Pomodoro',    hint: 'clear timer',           keywords: ['reset','clear','pomo'],          action: function () { if (!clickIfPresent('pomoReset')) cpToast('Pomodoro controls are not on this page'); } },
+        { id: 'do.dwStart',   group: 'do', icon: '<i class="ph ph-timer" aria-hidden="true"></i>',  label: 'Start Deep Work',   hint: 'flow · long focus',     keywords: ['deepwork','deep','flow','start'],action: function () { if (!clickIfPresent('dwStart')) cpToast('Deep Work controls are not on this page'); } },
+        { id: 'do.dwStop',    group: 'do', icon: '<i class="ph ph-pause" aria-hidden="true"></i>',  label: 'Stop Deep Work',    hint: 'end deep session',      keywords: ['deepwork','stop','end'],         action: function () { if (!clickIfPresent('dwStop')) cpToast('Deep Work controls are not on this page'); } },
+        { id: 'do.dwReset',   group: 'do', icon: '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i>',  label: 'Reset Deep Work',   hint: 'clear deep timer',      keywords: ['deepwork','reset'],              action: function () { if (!clickIfPresent('dwReset')) cpToast('Deep Work controls are not on this page'); } },
         { id: 'do.focusOn',   group: 'do', icon: '<i class="ph ph-lock-open" aria-hidden="true"></i>', label: 'Toggle Focus Mode', hint: 'do not disturb · zen',  keywords: ['focus','zen','distraction'],     action: function () { if (!clickIfPresent('focusToggle')) cpToast('Focus mode toggle is not on this page'); } },
         { id: 'do.blocker',   group: 'do', icon: '<i class="ph ph-shield-check" aria-hidden="true"></i>', label: 'Blocker Settings',  hint: 'block · distractions',  keywords: ['block','shield','distraction'],  action: openBlockerSettingsSafe },
         { id: 'do.blockerLog',group: 'do', icon: '<i class="ph ph-scroll" aria-hidden="true"></i>', label: 'Blocker Log',       hint: 'blocked attempts',      keywords: ['block','log','history'],         action: function () {
@@ -6372,6 +6545,7 @@ function openFile(fileId, mode) {
         ];
         var tips = [
             'The timers, translator and Priority Matrix live on the Dashboard as real page widgets — the palette only presses their buttons ("Start Pomodoro", "Start Deep Work", …).',
+            '"Open Study Vault" and "Mark Analyzer" work from any page — the palette jumps to the right page and opens the widget for you.',
             'The bottom-right pill also opens the palette — one click.',
             'Recently used commands float to the top automatically.',
             'Type part of a name — fuzzy search finds it ("pomo" → Start Pomodoro).'
@@ -6406,6 +6580,12 @@ function openFile(fileId, mode) {
                 }, 500);
             }
         } catch (e) {}
+        // (v4.4) deep-link handoff: a "#cp-tool=vault" hash left by another
+        // page opens that widget here (with retries — see applyPendingTool)
+        try {
+            var ptool = readPendingTool();
+            if (ptool) applyPendingTool(ptool);
+        } catch (e2) {}
     }
 
     // ---------- Expose ----------
@@ -6413,7 +6593,8 @@ function openFile(fileId, mode) {
     window.openCommandPalette = openCommandPalette;
     window.closeCommandPalette = closeCommandPalette;
     window.studyHubPaletteTools = {
-        openHelp: openHelpModal
+        openHelp: openHelpModal,
+        openTool: openToolTarget    // (v4.4) programmatic cross-page tool opener
     };
 
     if (document.readyState === 'loading') {
