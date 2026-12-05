@@ -40,12 +40,9 @@
   .sci-result{font-family:'JetBrains Mono',monospace;font-size:2.1rem;font-weight:700;color:var(--accent-2);text-align:right;word-break:break-all;min-height:2.6rem;margin-top:.3rem;font-variant-numeric:tabular-nums;animation:resultPop .2s ease}
   .sci-result.err{color:var(--danger);font-size:1.4rem}
   .sci-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:.4rem;margin-bottom:1rem}
-  .sci-btn{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.13);color:var(--ink,#e8ecf4);padding:.75rem .2rem;border-radius:12px;font-size:.85rem;font-weight:600;cursor:pointer;font-family:inherit;transition:all 0.18s cubic-bezier(0.32,0.72,0,1);text-align:center;min-height:46px;display:flex;align-items:center;justify-content:center;gap:.14em;box-shadow:0 2px 4px rgba(0,0,0,.25)}
+  .sci-btn{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.13);color:var(--ink,#e8ecf4);padding:.75rem .2rem;border-radius:12px;font-size:.85rem;font-weight:600;cursor:pointer;font-family:inherit;transition:all 0.18s cubic-bezier(0.32,0.72,0,1);text-align:center;min-height:46px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 4px rgba(0,0,0,.25)}
   .sci-btn:hover{background:rgba(63, 210, 176,.13);border-color:rgba(63,210,176,.55);transform:translateY(-1px)}
   .sci-btn:active{transform:translateY(0) scale(.97);box-shadow:inset 0 1px 3px rgba(0,0,0,.3)}
-  /* Blue keycap — every literal digit renders as a small blue block, like a keyboard key */
-  .sci-btn .kbd{display:inline-flex;align-items:center;justify-content:center;min-width:2em;height:2em;padding:0 .1em;background:#2e7bf6;border:1px solid rgba(9,20,44,.55);border-radius:.42em;color:#fff;font-weight:700;line-height:1;font-size:1em;box-shadow:0 2px 3px rgba(0,0,0,.4),inset 0 -2px 0 rgba(0,0,0,.22)}
-  .sci-btn .kbd.sm{min-width:1.7em;height:1.7em;font-size:.9em;border-radius:.4em}
   /* Function keys — purple label on dark block with subtle teal border */
   .sci-btn.fn{background:rgba(255,255,255,.045);color:#b3a0f2;border-color:rgba(63,210,176,.35)}
   .sci-btn.fn:hover{background:rgba(179,160,242,.12);border-color:rgba(179,160,242,.55)}
@@ -62,8 +59,8 @@
   /* Teal key (E) */
   .sci-btn.teal{background:rgba(63,210,176,.1);color:#b3a0f2;border-color:rgba(63,210,176,.55)}
   .sci-btn.teal:hover{background:rgba(63,210,176,.2);border-color:#3fd2b0}
-  .sci-btn.mode{background:rgba(96,165,250,.08);color:#60a5fa;border-color:rgba(96,165,250,.2);font-size:.72rem}
-  .sci-btn.mode:hover{background:rgba(96,165,250,.2)}
+  .sci-btn.mode{background:rgba(255,255,255,.05);color:var(--muted,#8b93a7);border-color:rgba(255,255,255,.12);font-size:.72rem}
+  .sci-btn.mode:hover{background:rgba(255,255,255,.1)}
   .sci-btn.mode.on{background:rgba(63, 210, 176,.18);color:var(--accent-2);border-color:var(--accent)}
   .mem-row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin-top:.6rem;padding-top:.8rem;border-top:1px solid var(--line);font-size:.82rem;color:var(--muted)}
   .mem-row button{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:var(--ink);padding:.35rem .7rem;border-radius:8px;font-size:.75rem;font-weight:600;cursor:pointer;font-family:inherit}
@@ -317,8 +314,8 @@
         <button class="sci-btn fn" data-wrap="sin(">sin</button>
         <button class="sci-btn fn" data-wrap="cos(">cos</button>
         <button class="sci-btn fn" data-wrap="tan(">tan</button>
-        <button class="sci-btn fn" data-insert="^2">x<span class="kbd sm">2</span></button>
-        <button class="sci-btn fn" data-insert="^3">x<span class="kbd sm">3</span></button>
+        <button class="sci-btn fn" data-insert="^2">x²</button>
+        <button class="sci-btn fn" data-insert="^3">x³</button>
         <button class="sci-btn fn" data-insert="^">xʸ</button>
 
         <button class="sci-btn fn" data-wrap="asin(">sin⁻¹</button>
@@ -326,11 +323,11 @@
         <button class="sci-btn fn" data-wrap="atan(">tan⁻¹</button>
         <button class="sci-btn fn" data-wrap="sqrt(">√</button>
         <button class="sci-btn fn" data-wrap="cbrt(">∛</button>
-        <button class="sci-btn fn" data-insert="^(-1)"><span class="kbd sm">1</span>/x</button>
+        <button class="sci-btn fn" data-insert="^(-1)">1/x</button>
 
         <button class="sci-btn fn" data-wrap="log(">log</button>
         <button class="sci-btn fn" data-wrap="ln(">ln</button>
-        <button class="sci-btn fn" data-insert="10^"><span class="kbd sm">1</span><span class="kbd sm">0</span>ˣ</button>
+        <button class="sci-btn fn" data-insert="10^">10ˣ</button>
         <button class="sci-btn fn" data-insert="e^">eˣ</button>
         <button class="sci-btn fn" data-wrap="abs(">|x|</button>
         <button class="sci-btn fn" data-insert="!">x!</button>
@@ -349,24 +346,24 @@
         <button class="sci-btn fn" data-act="ans">ANS</button>
         <button class="sci-btn danger" data-act="clear">C</button>
 
-        <button class="sci-btn" data-insert="7"><span class="kbd">7</span></button>
-        <button class="sci-btn" data-insert="8"><span class="kbd">8</span></button>
-        <button class="sci-btn" data-insert="9"><span class="kbd">9</span></button>
+        <button class="sci-btn" data-insert="7">7</button>
+        <button class="sci-btn" data-insert="8">8</button>
+        <button class="sci-btn" data-insert="9">9</button>
         <button class="sci-btn op" data-insert="/">÷</button>
         <button class="sci-btn op" data-insert="*">×</button>
         <button class="sci-btn op" data-insert="-">−</button>
 
-        <button class="sci-btn" data-insert="4"><span class="kbd">4</span></button>
-        <button class="sci-btn" data-insert="5"><span class="kbd">5</span></button>
-        <button class="sci-btn" data-insert="6"><span class="kbd">6</span></button>
+        <button class="sci-btn" data-insert="4">4</button>
+        <button class="sci-btn" data-insert="5">5</button>
+        <button class="sci-btn" data-insert="6">6</button>
         <button class="sci-btn op" data-insert="+">+</button>
         <button class="sci-btn teal" data-insert="E">E</button>
         <button class="sci-btn op" data-insert="%">mod</button>
 
-        <button class="sci-btn" data-insert="1"><span class="kbd">1</span></button>
-        <button class="sci-btn" data-insert="2"><span class="kbd">2</span></button>
-        <button class="sci-btn" data-insert="3"><span class="kbd">3</span></button>
-        <button class="sci-btn" data-insert="0"><span class="kbd">0</span></button>
+        <button class="sci-btn" data-insert="1">1</button>
+        <button class="sci-btn" data-insert="2">2</button>
+        <button class="sci-btn" data-insert="3">3</button>
+        <button class="sci-btn" data-insert="0">0</button>
         <button class="sci-btn" data-insert=".">.</button>
         <button class="sci-btn eq" data-act="equals">=</button>
       </div>
