@@ -196,7 +196,7 @@
                     </section>
 
                     <section class="glass-card deepwork-section">
-                        <h2 class="card-title"><span class="hl-purple"><i class="ph ph-target" aria-hidden="true"></i></span> Deep Work Timer(Stopwatch)</h2>
+                        <h2 class="card-title"><span class="hl-purple"><i class="ph ph-target" aria-hidden="true"></i></span> Deep Work Timer</h2>
                         <div class="deepwork-widget">
                             <div class="deepwork-timer" id="deepworkDisplay">00:00:00</div>
                             <div class="deepwork-controls">
@@ -273,7 +273,7 @@
 <!-- ============================================================
   TASK 2 · "Press Ctrl + K for details" hint for index.html
   ------------------------------------------------------------
-  The palette lives inside script.js (command-palette v4.3) and
+  The palette lives inside script.js (command-palette v4.4) and
   auto-injects this pill on every page. If a pill with this id is
   already in the markup, the palette ADOPTS it instead of making a
   second one — so you never get two pills.
@@ -282,6 +282,10 @@
   are the real widgets above (Task Timer, Deep Work Timer, text
   translator, Priority Matrix); the palette only presses their
   buttons via the Start/Stop/Reset Pomodoro & Deep Work commands.
+  Cross-page tools (v4.4): "Open Study Vault", "Mark Analyzer" and
+  "Jump to Calculator" work from EVERY page — when the widget lives
+  on another page the palette deep-links there (#cp-tool=…) and the
+  widget auto-opens on arrival.
 ============================================================ -->
 <button type="button" id="cpHintPill" class="cpw-pill"
         title="Open the command palette (Ctrl + K)"
